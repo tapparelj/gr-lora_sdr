@@ -1,4 +1,7 @@
 # Unreleased
+- Add SX128x long interleaving (coding rate 4/8LI) to _interleaver_ and _deinterleaver_ (option `long_interleaving`, implicit header and CR 4 only); verified on real SX1280 frames at SF6
+- Add the two fine-synchronisation up-chirps the SX1280 inserts after the SFD at SF5/SF6 to _modulate_ and _frame\_sync_ (option `fine_sync`)
+- Fix _frame\_sync_ reading outside its buffer when a large CFO/STO estimate moves the network-ID window (segfault)
 - Fix 1-byte payloads with CRC: _crc\_verif_ rejected them and then corrupted the frames after them, _add\_crc_ read outside its buffer
 - Fix _crc\_verif_ when several frames reach it in one call: the later ones were held back or checked with the wrong length, and the frames after them were corrupted too
 # v0.5.8
