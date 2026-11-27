@@ -104,6 +104,8 @@ def loopback(tx_sync, rx_sync, sf, payload=b"sync word test"):
         lora_sdr.crc_verif(0, False),
     ]
     snk = blocks.vector_sink_b()
+    for b in [src] + chain[:-1]:  # SF11 and SF12 need more than the default buffers
+        b.set_min_output_buffer(1 << 17)
     tb.connect(src, *chain, snk)
     tb.msg_connect((hdec, "frame_info"), (fsync, "frame_info"))
     tb.run()
@@ -169,6 +171,16 @@ class qa_sync_word(gr_unittest.TestCase):
         # one-byte sync word on both sides
         self.assertEqual(loopback([0x2B], [0x2B], 10, payload), [payload])
         self.assertEqual(loopback([0x12], [0x12], 7, payload), [payload])
+
+    def test_009_frame_sync_other_sf(self):
+        payload = b"sync word test"
+        # 0x2B at SF11 (Meshtastic LongFast) is 16 and 2008
+        self.assertEqual(loopback([16, 2008], [0x2B], 11, payload), [payload])
+        # symbols close to 2^SF
+        for sw in (0xAB, 0xFF, 0x88):
+            self.assertEqual(loopback(sx126x_sync_symbols(sw, 12), [sw], 12, payload), [payload],
+                             f"0x{sw:02X} at SF12")
+        self.assertEqual(loopback([0x12], [0x12], 12, payload), [payload])
 
 
 if __name__ == '__main__':
