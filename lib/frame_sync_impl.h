@@ -50,6 +50,7 @@ namespace gr
       bool m_impl_head;                   ///< use implicit header mode
       uint8_t m_os_factor;                ///< oversampling factor
       std::vector<uint16_t> m_sync_words; ///< vector containing the two sync words (network identifiers)
+      int m_sync_word_byte;               ///< one-byte sync word to convert for the current SF, -1 if the two symbols were given
       bool m_ldro;                        ///< use of low datarate optimisation mode
 
       uint8_t m_n_up_req;            ///< number of consecutive upchirps required to trigger a detection

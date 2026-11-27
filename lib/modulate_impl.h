@@ -22,6 +22,7 @@ namespace gr {
         uint32_t m_number_of_bins; ///< number of bin per loar symbol
         int m_samples_per_symbol; ///< samples per symbols(Works only for 2^sf)
         std::vector<uint16_t> m_sync_words; ///< sync words (network id) 
+        int m_sync_word_byte; ///< one-byte sync word to convert for the current SF, -1 if the two symbols were given
 
         int m_ninput_items_required; ///< number of samples required to call this block (forecast)
 
