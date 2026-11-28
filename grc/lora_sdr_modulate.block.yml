@@ -52,6 +52,7 @@ documentation: |-
             sf: spreading factor
             samp_rate: sampling rate (need to be a integer multiple of the bandwidth)
             Bw: LoRa bandwidth
+            sync_words: The frame sync word, as a one-byte value (e.g. [0x12]) or directly as the two symbol values modulating the sync word upchirps (e.g. [8,16]). A one-byte value is converted like an SX126x does: each nibble as a signed 4-bit value times 8, modulo 2^SF (0x2B at SF10 gives [16,984]).
             preamb_len: Number of upchirps in the preamble. Should be in [6-65535] (default value 8);
             Frame zero padding: zero padding append after each frame. Value given in number of samples with a minimum of 1
         Input:

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <iomanip>
 #include <numeric>
+#include <vector>
 #include <gnuradio/expj.h>
 #include <volk/volk.h>
 #include <algorithm>
@@ -52,6 +53,32 @@ namespace gr {
 
         inline double double_mod(double a, long b)
         { return fmod(fmod(a,b)+b,b);}
+
+        /**
+         *  \brief  Convert a one-byte sync word into the two symbols that modulate the
+         *          sync word (network identifier) upchirps of the preamble.
+         *
+         *  Like the Semtech SX126x, each nibble is taken as a signed 4-bit value
+         *  (-8..7) times 8, modulo 2^sf. For example 0x2B at SF10 gives 16 and
+         *  -40 = 984. Nibbles below 8 (e.g. 0x12, 0x34) give the plain nibble
+         *  times 8, and at SF7 every sync word gives the same symbols as the
+         *  unsigned conversion.
+         *
+         *  \param  sync_word
+         *          The one-byte sync word
+         *  \param  sf
+         *          The spreading factor
+         */
+        inline std::vector<uint16_t> sync_word_to_symbols(uint8_t sync_word, uint8_t sf)
+        {
+            std::vector<uint16_t> symbols(2);
+            int nibbles[2] = {sync_word >> 4, sync_word & 0x0F};
+            for (int i = 0; i < 2; i++) {
+                int signed_nibble = nibbles[i] >= 8 ? nibbles[i] - 16 : nibbles[i];
+                symbols[i] = (uint16_t)mod(signed_nibble * 8, 1L << sf);
+            }
+            return symbols;
+        }
 
         /**
          *  \brief  Convert an integer into a MSB first vector of bool
