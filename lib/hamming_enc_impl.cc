@@ -12,22 +12,22 @@ namespace gr
   {
 
     hamming_enc::sptr
-    hamming_enc::make(uint8_t cr, uint8_t sf, bool long_interleaving)
+    hamming_enc::make(uint8_t cr, uint8_t sf, bool impl_head)
     {
-      return gnuradio::get_initial_sptr(new hamming_enc_impl(cr, sf, long_interleaving));
+      return gnuradio::get_initial_sptr(new hamming_enc_impl(cr, sf, impl_head));
     }
 
     /*
      * The private constructor
      */
-    hamming_enc_impl::hamming_enc_impl(uint8_t cr, uint8_t sf, bool long_interleaving)
+    hamming_enc_impl::hamming_enc_impl(uint8_t cr, uint8_t sf, bool impl_head)
         : gr::sync_block("hamming_enc",
                          gr::io_signature::make(1, 1, sizeof(uint8_t)),
                          gr::io_signature::make(1, 1, sizeof(uint8_t)))
     {
       m_cr = cr;
       m_sf = sf;
-      m_long_interleaving = long_interleaving;
+      m_impl_head = impl_head;
       set_tag_propagation_policy(TPP_ONE_TO_ONE);
     }
 
@@ -103,7 +103,8 @@ namespace gr
 #ifdef GRLORA_DEBUG
         std::cout << std::hex << (int)in_data[i] << "   ";
 #endif
-        uint8_t cr_app = (m_cnt < m_sf - 2 && !m_long_interleaving) ? 4 : m_cr;
+        const bool first_block = m_cnt < m_sf - 2 && !(cr_is_li(m_cr) && m_impl_head);
+        uint8_t cr_app = first_block ? 4 : cr_parity_bits(m_cr);
         data_bin = int2bool(in_data[i], 4);
 
         //the data_bin is msb first

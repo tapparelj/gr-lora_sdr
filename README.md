@@ -37,7 +37,7 @@ In the GNU Radio implementation of the LoRa Tx and Rx chains the user can choose
 
 - Parameters available:
 	- Spreading factors: 5-12*
-	- Coding rates: 0-4
+	- Coding rates: 0-4, and 5-7 for 4/5, 4/6 and 4/8 with long interleaving (LI)**
 	- Implicit and explicit header mode
 	- Payload length: 1-255 bytes
 	- Sync word selection (network ID)
@@ -45,12 +45,14 @@ In the GNU Radio implementation of the LoRa Tx and Rx chains the user can choose
 	- Verification of explicit header checksum
 	- Low datarate optimisation mode 
 	- Utilisation of soft-decision decoding for improved performances
-	- SX128x long interleaving (coding rates 4/6LI and 4/8LI, implicit header)**
 	- SF5/SF6 fine-synchronisation symbols (two up-chirps after the SFD, verified with SX1280)
 
 \* Spreading factors 5 and 6 are not compatible with SX126x (`fine_sync` is untested with SX126x).
 
-\** Verified against SX1280 frames of ExpressLRS 2.4 GHz (812.5 kHz, no CRC): 4/6LI at SF5 and 4/8LI at SF5 to SF8, with 8- and 13-byte payloads. The 4/5LI rate and SF9 to SF12 are not verified; 4/5LI is not supported.
+\** The coding rate values are those of the explicit header, so a receiver in explicit header mode needs no setting. With an explicit header, long interleaving needs SF7 to SF12. Semtech gives a maximum payload of 253 bytes when the CRC is on. Verified by receiving:
+- SX1262: explicit header with 4/5LI (SF7, SF10), 4/6LI (SF7, SF11) and 4/8LI (SF7, SF9, SF12 with low datarate optimisation), implicit header with 4/8LI at SF7; payloads of 13 and 100 bytes. The transmit chain makes the same symbols, but was not tested over the air.
+- SX1280 (ExpressLRS 2.4 GHz, 812.5 kHz, implicit header, no CRC): 4/6LI at SF5 and 4/8LI at SF5 to SF8, with 8- and 13-byte payloads.
+
 ## Reference
 ### Original publication
 J. Tapparel, O. Afisiadis, P. Mayoraz, A. Balatsoukas-Stimming and A. Burg, "An Open-Source LoRa Physical Layer Prototype on GNU Radio," 2020 IEEE 21st International Workshop on Signal Processing Advances in Wireless Communications (SPAWC), Atlanta, GA, USA, 2020, pp. 1-5.
@@ -188,7 +190,7 @@ Thanks to Ryan Volz this OOT module can also directly be installed as a Conda pa
 		[grc]
 		local_blocks_path=path_to_the_downloaded_folder/gr-lora_sdr/grc
 ## Changelog
-- Add SX128x long interleaving (CR 4/6LI and 4/8LI) and SF5/SF6 fine-synchronisation symbols
+- Add long interleaving (coding rates 5-7: 4/5LI, 4/6LI and 4/8LI) and SF5/SF6 fine-synchronisation symbols
 - Add option to ignore sync words checks and print the received values
 - Add optional print of received payload as hex values
 - Added tagged stream input support (for frame definition of frame length)

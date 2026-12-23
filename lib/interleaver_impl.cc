@@ -12,15 +12,15 @@ namespace gr
   {
 
     interleaver::sptr
-    interleaver::make(uint8_t cr, uint8_t sf, uint8_t ldro, int bw, bool long_interleaving)
+    interleaver::make(uint8_t cr, uint8_t sf, uint8_t ldro, int bw, bool impl_head)
     {
-      return gnuradio::get_initial_sptr(new interleaver_impl(cr, sf, ldro, bw, long_interleaving));
+      return gnuradio::get_initial_sptr(new interleaver_impl(cr, sf, ldro, bw, impl_head));
     }
 
     /*
      * The private constructor
      */
-    interleaver_impl::interleaver_impl(uint8_t cr, uint8_t sf, uint8_t ldro, int bw, bool long_interleaving)
+    interleaver_impl::interleaver_impl(uint8_t cr, uint8_t sf, uint8_t ldro, int bw, bool impl_head)
         : gr::block("interleaver",
                     gr::io_signature::make(1, 1, sizeof(uint8_t)),
                     gr::io_signature::make(1, 1, sizeof(uint32_t)))
@@ -41,55 +41,58 @@ namespace gr
 
       set_tag_propagation_policy(TPP_DONT);
       m_has_config_tag = false;
-      m_long_interleaving = long_interleaving;
-      if (m_long_interleaving && m_cr != 2 && m_cr != 4)
-      {
-        std::cerr << RED << "[interleaver_impl.cc] Long interleaving is only supported for coding rates 4/6 and 4/8 (cr = 2 or 4)" << RESET << std::endl;
-      }
+      m_impl_head = impl_head;
+      m_ninput_required = 1;
     }
 
-    int interleaver_impl::long_interleaving_work(const uint8_t *in, uint32_t *out, int ninput, int noutput)
+    void interleaver_impl::add_frame_tags()
     {
-      if (m_frame_len <= 0)
-        return 0; // no frame_len tag seen yet
-      const uint32_t n_cw = m_frame_len;
-      const uint8_t cw_len = 4 + m_cr;
-      const uint32_t n_sym = li_symbol_count(n_cw, m_cr, m_sf);
-      if ((uint32_t)ninput < n_cw || (uint32_t)noutput < n_sym)
-        return 0; // wait for the whole frame
       add_item_tag(0, m_framelen_tag);
       if (m_has_config_tag)
       {
         add_item_tag(0, m_config_tag);
         m_has_config_tag = false;
       }
-      const uint32_t n_bits = li_reduced_symbols(m_sf) * (m_sf - 2) + (n_sym - li_reduced_symbols(m_sf)) * m_sf;
-      std::vector<uint8_t> stream(n_bits, 0);
-      for (uint32_t k = 0; k < n_cw; k++)
-        for (uint8_t b = 0; b < cw_len; b++)
-          stream[li_stream_index(k, b, n_cw)] = (in[k] >> (cw_len - 1 - b)) & 1u;
-      for (uint32_t t = cw_len * n_cw; t < n_bits; t++)
-        stream[t] = stream[t - cw_len * n_cw + 1]; // pad bits repeat stream bits 1, 2, ...
-      std::fill(out, out + n_sym, 0);
-      for (uint32_t t = 0; t < n_bits; t++)
+    }
+
+    uint32_t interleaver_impl::li_first_codewords() const
+    {
+      return m_impl_head ? 0 : m_sf - 2;
+    }
+
+    int interleaver_impl::long_interleaving_work(const uint8_t *in, uint32_t *out, int ninput, int noutput)
+    {
+      const li_layout layout(m_frame_len - li_first_codewords(), m_cr, m_sf, m_ldro, m_impl_head);
+      if ((uint32_t)ninput < layout.n_cw || (uint32_t)noutput < layout.n_symb)
       {
-        uint32_t symbol;
-        uint8_t bit;
-        li_stream_position(t, m_sf, symbol, bit);
-        out[symbol] |= (uint32_t)stream[t] << bit;
+        m_ninput_required = layout.n_cw; // wait for the whole block
+        return 0;
       }
-      for (uint32_t i = 0; i < li_reduced_symbols(m_sf); i++)
+      m_ninput_required = 1;
+      if (!cw_cnt)
+        add_frame_tags();
+
+      for (uint32_t i = 0; i < layout.n_symb; i++)
       {
-        // Reduced-rate symbol: value in the upper sf - 2 bits; the parity bit below makes the two
-        // low bits zero after gray_demap, as in the first block of a regular frame.
+        const uint8_t bits = layout.symbol_bits(i);
+        const uint32_t start = layout.symbol_start(i);
+        uint32_t value = 0;
         uint32_t parity = 0;
-        for (uint32_t v = out[i]; v; v >>= 1)
-          parity ^= v & 1u;
-        out[i] = out[i] << 2 | parity << 1;
+        for (uint8_t b = 0; b < bits; b++)
+        {
+          uint32_t codeword;
+          uint8_t bit;
+          layout.codeword_bit(start + b, codeword, bit);
+          const uint32_t v = (in[codeword] >> (layout.cw_len - 1 - bit)) & 1u;
+          value |= v << b;
+          parity ^= v;
+        }
+        // Reduced rate symbols end with a parity bit and a zero, like those of a regular block
+        out[i] = bits == m_sf ? value : value << 2 | parity << 1;
       }
-      consume_each(n_cw);
-      cw_cnt = 0;
-      return n_sym;
+      cw_cnt += layout.n_cw;
+      consume_each(layout.n_cw);
+      return layout.n_symb;
     }
 
     void interleaver_impl::set_cr(uint8_t cr){
@@ -121,7 +124,7 @@ namespace gr
     void
     interleaver_impl::forecast(int noutput_items, gr_vector_int &ninput_items_required)
     {
-      ninput_items_required[0] = 1;
+      ninput_items_required[0] = m_ninput_required;
     }
 
     void interleaver_impl::update_var(int new_cr, int new_sf, int new_bw)
@@ -189,8 +192,8 @@ namespace gr
           }
           // std::cout<<"update tag"<<std::endl;
           // std::cout<<"Sf Interleaver inside "<< static_cast<int>(m_sf) <<std::endl;
-          m_framelen_tag.value = pmt::from_long(m_long_interleaving
-              ? (long)li_symbol_count(m_frame_len, m_cr, m_sf)
+          m_framelen_tag.value = pmt::from_long(cr_is_li(m_cr)
+              ? (long)((m_impl_head ? 0 : 8) + li_layout(m_frame_len - li_first_codewords(), m_cr, m_sf, m_ldro, m_impl_head).n_symb)
               : 8 + std::max((int)std::ceil((double)(m_frame_len - m_sf + 2) / (m_sf-2*m_ldro)) * (m_cr + 4), 0)); //get number of items in frame
           m_framelen_tag.offset = nitems_written(0); 
         }
@@ -198,8 +201,12 @@ namespace gr
 
       
 
-      if (m_long_interleaving)
+      if (cr_is_li(m_cr) && cw_cnt >= li_first_codewords())
+      {
+        if (cw_cnt >= (uint32_t)m_frame_len) // no frame_len tag seen yet
+          return 0;
         return long_interleaving_work(in, out, ninput_items[0], noutput_items);
+      }
 
       // nitems_to_process = std::min(nitems_to_process)
       // handle the first interleaved block special case
@@ -216,12 +223,7 @@ namespace gr
       {        
         //propagate tag
         if(!cw_cnt){
-          add_item_tag(0, m_framelen_tag);
-          if(m_has_config_tag){
-            add_item_tag(0, m_config_tag);
-            m_has_config_tag = false;
-          }
-
+          add_frame_tags();
         }
         //Create the empty matrices
         std::vector<std::vector<bool>> cw_bin(sf_app);

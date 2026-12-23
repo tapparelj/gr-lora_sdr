@@ -40,6 +40,7 @@ namespace gr {
 
       virtual void set_cr(uint8_t cr)=0;
       virtual uint8_t get_cr()=0;
+      virtual void set_sf(uint8_t sf)=0;
 
       /*!
        * \brief Return a shared_ptr to a new instance of lora_sdr::header.
@@ -48,8 +49,12 @@ namespace gr {
        * constructor is in a private implementation
        * class. lora_sdr::header::make is the public interface for
        * creating new instances.
+       *
+       * \param cr coding rate, 5 to 7 for long interleaving (4/5, 4/6 and 4/8)
+       * \param sf spreading factor. Only needed for long interleaving with an explicit
+       *        header, where it sets how much of the payload goes into the header block.
        */
-      static sptr make(bool impl_head, bool has_crc, uint8_t cr);
+      static sptr make(bool impl_head, bool has_crc, uint8_t cr, uint8_t sf = 0);
     };
 
   } // namespace lora_sdr

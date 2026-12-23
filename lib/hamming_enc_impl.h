@@ -12,10 +12,10 @@ namespace gr {
         uint8_t m_cr; ///< Transmission coding rate
         uint8_t m_sf; ///< Transmission spreading factor
         int m_cnt; ///< count the number of processed items in the current frame
-        bool m_long_interleaving; ///< SX128x long interleaving: no 4/8 first block
+        bool m_impl_head; ///< implicit header mode (only matters with long interleaving)
 
      public:
-      hamming_enc_impl(uint8_t cr, uint8_t sf, bool long_interleaving);
+      hamming_enc_impl(uint8_t cr, uint8_t sf, bool impl_head);
       ~hamming_enc_impl();
 
 

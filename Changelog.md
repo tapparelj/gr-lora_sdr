@@ -1,9 +1,15 @@
 # Unreleased
-- Add SX128x long interleaving (coding rates 4/6LI and 4/8LI) to _hamming\_enc_, _interleaver_ and _deinterleaver_ (option `long_interleaving`, implicit header, CR 2 or 4); verified on real SX1280 frames at SF5 to SF8
+- Add long interleaving, selected with the coding rate values Semtech transceivers use: 5 (4/5LI), 6 (4/6LI) and 7 (4/8LI)
+    - Implicit and explicit header (SF7 to SF12), with or without low datarate optimisation. With an explicit header the receiver recognises it from the coding rate in the header
+    - _header_ has a new optional parameter `sf`, needed for long interleaving with an explicit header. _hamming\_enc_ and _interleaver_ have a new optional parameter `impl_head`, needed for long interleaving with an implicit header
+    - Verified on frames of an SX1280 (SF5 to SF8) and an SX1262 (SF7 to SF12)
 - Add the two fine-synchronisation up-chirps the SX1280 inserts after the SFD at SF5/SF6 to _modulate_ and _frame\_sync_ (option `fine_sync`)
 - Fix _frame\_sync_ reading outside its buffer when a large CFO/STO estimate moves the network-ID window (segfault)
 - Fix 1-byte payloads with CRC: _crc\_verif_ rejected them and then corrupted the frames after them, _add\_crc_ read outside its buffer
 - Fix _crc\_verif_ when several frames reach it in one call: the later ones were held back or checked with the wrong length, and the frames after them were corrupted too
+- Fix _fft\_demod_ failing on reduced rate symbols (first block and low datarate optimisation) when the frequency drifts down by more than half a bin; they now tolerate 1.5 bins down and 2.5 up instead of 0.5 and 3.5
+- Fix _header\_decoder_ returning too many items when an implicit header frame arrives in several pieces
+- Fix _fft\_demod_ writing a full block when the output buffer has less room
 # v0.5.8
 - Add option to ignore sync words checks and print the received values
 # v0.5.7

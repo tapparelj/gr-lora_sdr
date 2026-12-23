@@ -6,6 +6,7 @@
 #include <gnuradio/io_signature.h>
 #include "header_decoder_impl.h"
 #include <gnuradio/lora_sdr/utilities.h>
+#include "tables.h"
 
 namespace gr
 {
@@ -50,7 +51,7 @@ namespace gr
         void
         header_decoder_impl::forecast(int noutput_items, gr_vector_int &ninput_items_required)
         {
-            ninput_items_required[0] = noutput_items;
+            ninput_items_required[0] = 1;
         }
 
         pmt::pmt_t header_decoder_impl::frame_info_dict(int cr, int pay_len, int crc, uint8_t ldro_mode, int err)
@@ -87,6 +88,25 @@ namespace gr
                 add_item_tag(0, nitems_written(0), pmt::string_to_symbol("frame_info"), header_content);
         }
 
+        int header_decoder_impl::payload_work(const uint8_t *in, uint8_t *out, int n)
+        {
+            const uint32_t pay_nibbles = 2 * m_payload_len;
+            int produced = 0;
+            for (int i = 0; i < n && pay_cnt < pay_nibbles + (m_has_crc ? 4 : 0); i++)
+            { //only output useful value (payload and CRC if any)
+                uint8_t nibble = in[i];
+                if (m_li_head_bytes && pay_cnt < pay_nibbles)
+                { // The whitening sequence started again after the header block: undo that for the dewhitening block
+                    const uint32_t byte = pay_cnt / 2;
+                    const uint8_t mask = whitening_seq[byte] ^ whitening_seq[byte - m_li_head_bytes];
+                    nibble ^= pay_cnt % 2 ? mask >> 4 : mask & 0x0F;
+                }
+                out[produced++] = nibble;
+                pay_cnt++;
+            }
+            return produced;
+        }
+
         int header_decoder_impl::general_work(int noutput_items,
                                               gr_vector_int &ninput_items,
                                               gr_vector_const_void_star &input_items,
@@ -121,9 +141,13 @@ namespace gr
                     if (is_header)
                     {
                         pay_cnt = 0;
+                        m_li_head_bytes = 0;
+                        m_sf = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("sf"), pmt::from_long(0)));
                     }
                 }
             }
+            if (is_header && !m_impl_header && nitem_to_process < m_sf - 2 && nitem_to_process == ninput_items[0])
+                return 0; // wait for the rest of the header block
             if (is_header && nitem_to_process < 5 && !m_impl_header) //ensure to have a full PHY header to process
             {
                 nitem_to_process = 0;
@@ -134,17 +158,11 @@ namespace gr
                 { //implicit header, all parameters should have been provided
                     publish_frame_info(m_cr, m_payload_len, m_has_crc, m_ldro_mode, 0);
 
-                    for (int i = 0; i < nitem_to_process; i++)
-                    {
-                        //only output payload or CRC
-                        if (pay_cnt < (uint32_t)m_payload_len * 2 + (m_has_crc ? 4 : 0))
-                        {
-                            out[i] = in[i];
-                            pay_cnt++;
-                        }
-                    }
+                    is_header = false; // the rest of the block, if it comes in several calls, is payload
+                    nitem_to_process = std::min(nitem_to_process, noutput_items);
+                    nout = payload_work(in, out, nitem_to_process);
                     consume_each(nitem_to_process);
-                    return pay_cnt;
+                    return nout;
                 }
                 else
                 { //explicit header to decode
@@ -166,7 +184,10 @@ namespace gr
                         std::cout << "\n--------Header--------" << std::endl;
                         std::cout << "Payload length: " << (int)m_payload_len << std::endl;
                         std::cout << "CRC presence:   " << (int)m_has_crc << std::endl;
-                        std::cout << "Coding rate:    " << (int)m_cr << std::endl;
+                        std::cout << "Coding rate:    " << (int)m_cr;
+                        if (cr_is_li(m_cr))
+                            std::cout << " (4/" << 4 + cr_parity_bits(m_cr) << " long interleaving)";
+                        std::cout << std::endl;
                     }
                     int head_err = header_chk - ((int)(c4 << 4) + (c3 << 3) + (c2 << 2) + (c1 << 1) + c0);
                     if (head_err||m_payload_len==0)
@@ -190,6 +211,15 @@ namespace gr
                     }
                     publish_frame_info(m_cr, m_payload_len, m_has_crc, m_ldro_mode, head_err);
                     // print("pub header info");
+                    if (cr_is_li(m_cr) && !head_err)
+                    { // only whole bytes of the header block count, see li_header_payload_bytes()
+                        m_li_head_bytes = li_header_payload_bytes(m_sf, m_payload_len);
+                        noutput_items = 2 * m_li_head_bytes;
+                        std::copy(in + header_len, in + header_len + noutput_items, out);
+                        pay_cnt = noutput_items;
+                        consume_each(nitem_to_process);
+                        return noutput_items;
+                    }
                     for (int i = header_len, j = 0; i < nitem_to_process; i++, j++)
                     {
                         out[j] = in[i];
@@ -201,16 +231,8 @@ namespace gr
             }
             else
             { // no header to decode
-                nout = 0;
-                for (int i = 0; i < nitem_to_process; i++)
-                {
-                    if (pay_cnt < (uint32_t)m_payload_len * 2 + (m_has_crc ? 4 : 0))
-                    { //only output useful value (payload and CRC if any)
-                        nout++;
-                        pay_cnt++;
-                        out[i] = in[i];
-                    }
-                }
+                nitem_to_process = std::min(nitem_to_process, noutput_items);
+                nout = payload_work(in, out, nitem_to_process);
                 consume_each(nitem_to_process);
                 return nout;
             }

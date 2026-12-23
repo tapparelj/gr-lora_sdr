@@ -16,7 +16,7 @@ import signal
 from . import lora_sdr_python as lora_sdr
 
 class lora_sdr_lora_tx(gr.hier_block2):
-    def __init__(self, bw=125000, cr=1, has_crc=True, impl_head=False, samp_rate=250000, sf=7, ldro_mode=2, frame_zero_padd=2**7, sync_word=[0x12], long_interleaving=False, fine_sync=False):
+    def __init__(self, bw=125000, cr=1, has_crc=True, impl_head=False, samp_rate=250000, sf=7, ldro_mode=2, frame_zero_padd=2**7, sync_word=[0x12], fine_sync=False):
         gr.hier_block2.__init__(
             self, "lora_sdr_lora_tx",
                 gr.io_signature(0, 0, 0),
@@ -35,7 +35,6 @@ class lora_sdr_lora_tx(gr.hier_block2):
         self.sf = sf
         self.frame_zero_padd = frame_zero_padd
         self.sync_word = sync_word
-        self.long_interleaving = long_interleaving
         self.fine_sync = fine_sync
 
         ##################################################
@@ -43,9 +42,9 @@ class lora_sdr_lora_tx(gr.hier_block2):
         ##################################################
         self.lora_sdr_whitening_0 = lora_sdr.whitening(False,False,',','packet_len')
         self.lora_sdr_modulate_0 = lora_sdr.modulate(sf, samp_rate, bw, sync_word,frame_zero_padd,8, fine_sync)
-        self.lora_sdr_interleaver_0 = lora_sdr.interleaver(cr, sf, ldro_mode, bw, long_interleaving)
-        self.lora_sdr_header_0 = lora_sdr.header(impl_head, has_crc, cr)
-        self.lora_sdr_hamming_enc_0 = lora_sdr.hamming_enc(cr, sf, long_interleaving)
+        self.lora_sdr_interleaver_0 = lora_sdr.interleaver(cr, sf, ldro_mode, bw, impl_head)
+        self.lora_sdr_header_0 = lora_sdr.header(impl_head, has_crc, cr, sf)
+        self.lora_sdr_hamming_enc_0 = lora_sdr.hamming_enc(cr, sf, impl_head)
         self.lora_sdr_gray_demap_0 = lora_sdr.gray_demap(sf)
         self.lora_sdr_add_crc_0 = lora_sdr.add_crc(has_crc)
 
@@ -73,9 +72,9 @@ class lora_sdr_lora_tx(gr.hier_block2):
         return self.cr
 
     def set_cr(self, cr):
+        self.lora_sdr_header_0.set_cr(cr)  # first: raises if cr and sf can't be used together
         self.cr = cr
         self.lora_sdr_hamming_enc_0.set_cr(self.cr)
-        self.lora_sdr_header_0.set_cr(self.cr)
         self.lora_sdr_interleaver_0.set_cr(self.cr)
 
     def get_has_crc(self):
@@ -100,6 +99,7 @@ class lora_sdr_lora_tx(gr.hier_block2):
         return self.sf
 
     def set_sf(self, sf):
+        self.lora_sdr_header_0.set_sf(sf)  # first: raises if cr and sf can't be used together
         self.sf = sf
         self.lora_sdr_gray_demap_0.set_sf(self.sf)
         self.lora_sdr_hamming_enc_0.set_sf(self.sf)

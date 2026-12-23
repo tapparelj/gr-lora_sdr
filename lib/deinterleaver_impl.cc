@@ -33,32 +33,54 @@ namespace gr {
         deinterleaver_impl::~deinterleaver_impl() {}
 
         void deinterleaver_impl::forecast(int noutput_items, gr_vector_int &ninput_items_required) {
-            ninput_items_required[0] = m_long_interleaving ? m_li_symbols : 4;
+            ninput_items_required[0] = 1; // an LI block can be shorter than any other block
         }
 
-        int deinterleaver_impl::long_interleaving_work(const uint16_t *in1, const LLR *in2, uint8_t *out1, LLR *out2) {
-            // Codeword bit b (MSB first) of codeword k sits in symbol `symbol`, LSB-first bit `bit`.
-            const uint8_t cw_len = 4 + m_cr;
-            for (uint32_t k = 0; k < m_li_codewords; k++) {
-                uint8_t cw = 0;
-                for (uint8_t b = 0; b < cw_len; b++) {
-                    uint32_t symbol;
+        void deinterleaver_impl::li_start(const tag_t &tag) {
+            if (pmt::to_bool(pmt::dict_ref(tag.value, pmt::string_to_symbol("is_header"), pmt::PMT_F)))
+                m_sf = pmt::to_long(pmt::dict_ref(tag.value, pmt::string_to_symbol("sf"), pmt::string_to_symbol("error")));
+            m_li = li_block_layout(tag.value, m_sf);
+            m_li_tag = tag;
+            m_li_symb_cnt = 0;
+            m_li_block = m_li.n_symb > 0;
+            if (m_soft_decoding)
+                m_li_llr.assign(m_li.n_cw * 8, 0);
+            else
+                m_li_cw.assign(m_li.n_cw, 0);
+        }
+
+        int deinterleaver_impl::li_work(const uint16_t *in1, const LLR *in2, uint8_t *out1, LLR *out2, int ninput, int noutput) {
+            int n = 0;
+            while (n < ninput && m_li_symb_cnt < m_li.n_symb) {
+                if (m_li_symb_cnt + 1 == m_li.n_symb && (uint32_t)noutput < m_li.n_cw)
+                    break;  // the last symbol releases all codewords: wait until they fit
+
+                const uint32_t start = m_li.symbol_start(m_li_symb_cnt);
+                for (uint8_t b = 0; b < m_li.symbol_bits(m_li_symb_cnt); b++) {
+                    uint32_t codeword;
                     uint8_t bit;
-                    li_stream_position(li_stream_index(k, b, m_li_codewords), m_sf, symbol, bit);
-                    if (m_soft_decoding) {
-                        out2[k * 8 + b] = in2[symbol * MAX_SF + m_sf - 1 - bit];  // LLRs are MSB first
-                    } else {
-                        cw |= ((in1[symbol] >> bit) & 1u) << (cw_len - 1 - b);
-                    }
+                    if (!m_li.codeword_bit(start + b, codeword, bit))
+                        break;  // only filling from here
+                    if (m_soft_decoding)
+                        m_li_llr[codeword * 8 + bit] = in2[n * MAX_SF + m_sf - 1 - b];  // LLRs are MSB first
+                    else
+                        m_li_cw[codeword] |= ((in1[n] >> b) & 1u) << (m_li.cw_len - 1 - bit);
                 }
-                if (!m_soft_decoding)
-                    out1[k] = cw;
+                n++;
+                m_li_symb_cnt++;
             }
+            consume_each(n);
+            if (m_li_symb_cnt < m_li.n_symb)
+                return 0;
+
+            m_li_block = false;
             m_li_tag.offset = nitems_written(0);
             add_item_tag(0, m_li_tag);
-            consume_each(m_li_symbols);
-            m_long_interleaving = false;
-            return m_li_codewords;
+            if (m_soft_decoding)
+                std::copy(m_li_llr.begin(), m_li_llr.end(), out2);
+            else
+                std::copy(m_li_cw.begin(), m_li_cw.end(), out1);
+            return m_li.n_cw;
         }
 
         int deinterleaver_impl::general_work(int noutput_items,
@@ -71,23 +93,25 @@ namespace gr {
             LLR *out2 = (LLR *)output_items[0];
 
             std::vector<tag_t> tags;
-            get_tags_in_window(tags, 0, 0, 1, pmt::string_to_symbol("frame_info"));
-            if (tags.size() && pmt::to_bool(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("long_interleaving"), pmt::PMT_F))) {
-                // Long interleaving: the whole frame is one block (see li_stream_index()).
-                pmt::pmt_t err = pmt::string_to_symbol("error");
-                m_sf = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("sf"), err));
-                m_cr = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("cr"), err));
-                m_li_symbols = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("symb_numb"), err));
-                m_li_codewords = 2 * pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("pay_len"), err)) +
-                                 (pmt::to_bool(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("crc"), err)) ? 4 : 0);
-                m_li_tag = tags[0];
-                m_long_interleaving = true;
+            get_tags_in_window(tags, 0, 0, ninput_items[0], pmt::string_to_symbol("frame_info"));
+            int nitems_to_next_tag = ninput_items[0];
+            for (const tag_t &tag : tags) {
+                if (tag.offset != nitems_read(0)) {
+                    nitems_to_next_tag = tag.offset - nitems_read(0);
+                    break;
+                }
             }
-            if (m_long_interleaving) {
-                if ((uint32_t)ninput_items[0] < m_li_symbols || (uint32_t)noutput_items < m_li_codewords)
-                    return 0;  // wait for the whole frame
-                return long_interleaving_work(in1, in2, out1, out2);
+            if (tags.size() && tags[0].offset != nitems_read(0))
+                tags.clear();  // only the tag of the block starting here matters below
+
+            if (tags.size()) {
+                m_li_block = false;
+                if (is_li_block(tags[0].value))
+                    li_start(tags[0]);
             }
+            if (m_li_block)
+                return li_work(in1, in2, out1, out2, nitems_to_next_tag, noutput_items);
+
             if (tags.size()) {
                 pmt::pmt_t err = pmt::string_to_symbol("error");
                 m_is_header = pmt::to_bool(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("is_header"), err));
@@ -102,15 +126,16 @@ namespace gr {
                     m_ldro = pmt::to_bool(pmt::dict_ref(tags[0].value,pmt::string_to_symbol("ldro"),err));
                     // std::cout<<"\ndeinter_cr "<<tags[0].offset<<" - cr: "<<(int)m_cr<<"\n";
                 }
-                tags[0].offset = nitems_written(0);
-                add_item_tag(0, tags[0]);
-
             }
             sf_app = (m_is_header||m_ldro) ? m_sf - 2 : m_sf;  // Use reduced rate for the first block
             cw_len = m_is_header ? 8 : m_cr + 4;
             // std::cout << "sf_app " << +sf_app << " cw_len " << +cw_len << std::endl;
 
             if (ninput_items[0] >= cw_len) {  // wait for a full block to deinterleave
+                if (tags.size()) {
+                    tags[0].offset = nitems_written(0);
+                    add_item_tag(0, tags[0]);
+                }
 
                 if (m_soft_decoding) {
                     // Create the empty matrices

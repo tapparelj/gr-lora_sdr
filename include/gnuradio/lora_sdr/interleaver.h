@@ -50,10 +50,11 @@ namespace gr {
        * creating new instances.
        */
       /*!
-       * \param long_interleaving use SX128x long interleaving (CR 4/6LI or 4/8LI, needs cr = 2 or 4):
-       *        all codewords of a frame form one block (see li_stream_index()).
+       * \param cr coding rate, 5 to 7 for long interleaving (4/5, 4/6 and 4/8), see li_layout
+       * \param impl_head implicit header mode. Only used with long interleaving, where a frame
+       *        without explicit header is a single block.
        */
-      static sptr make(uint8_t cr, uint8_t sf, uint8_t ldro, int bw, bool long_interleaving = false);
+      static sptr make(uint8_t cr, uint8_t sf, uint8_t ldro, int bw, bool impl_head = false);
     };
 
   } // namespace lora_sdr

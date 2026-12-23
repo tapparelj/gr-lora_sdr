@@ -14,26 +14,21 @@ namespace gr
     {
 
         frame_sync::sptr
-        frame_sync::make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool long_interleaving, bool fine_sync)
+        frame_sync::make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool fine_sync)
         {
-            return gnuradio::get_initial_sptr(new frame_sync_impl(center_freq, bandwidth, sf, impl_head, sync_word, os_factor, preamble_len, long_interleaving, fine_sync));
+            return gnuradio::get_initial_sptr(new frame_sync_impl(center_freq, bandwidth, sf, impl_head, sync_word, os_factor, preamble_len, fine_sync));
         }
 
         /*
          * The private constructor
          */
-        frame_sync_impl::frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool long_interleaving, bool fine_sync)
+        frame_sync_impl::frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool fine_sync)
             : gr::block("frame_sync",
                         gr::io_signature::make(1, 1, sizeof(gr_complex)),
                         gr::io_signature::make2(1, 2, sizeof(gr_complex), sizeof(float)))
         {
             m_state = DETECT;
-            m_long_interleaving = long_interleaving;
             m_fine_sync = fine_sync;
-            if (m_long_interleaving && !impl_head)
-            {
-                std::cerr << RED << "[frame_sync_impl.cc] Long interleaving is only supported with implicit header" << RESET << std::endl;
-            }
             m_center_freq = center_freq;
             m_bw = bandwidth;
             m_sf = sf;
@@ -401,24 +396,24 @@ namespace gr
         {
             pmt::pmt_t err = pmt::string_to_symbol("error");
             const bool config_only = pmt::to_bool(pmt::dict_ref(frame_info, pmt::string_to_symbol("config_only"), pmt::PMT_F));
-            if (config_only && !m_long_interleaving)
+            const uint8_t cr = pmt::to_long(pmt::dict_ref(frame_info, pmt::string_to_symbol("cr"), err));
+            if (m_impl_head && cr_is_li(cr))
+            { // The start of a frame carries these parameters, see SYNC. Nothing to do once it is decoded.
+                m_li_cr = cr;
+                m_li_pay_len = pmt::to_long(pmt::dict_ref(frame_info, pmt::string_to_symbol("pay_len"), err));
+                m_li_has_crc = pmt::to_long(pmt::dict_ref(frame_info, pmt::string_to_symbol("crc"), err));
+                m_li_ldro_mode = pmt::to_long(pmt::dict_ref(frame_info, pmt::string_to_symbol("ldro_mode"), err));
+                return;
+            }
+            if (config_only)
                 return;  // start-up configuration from an implicit-header decoder; only LI uses it
 
-            m_cr = pmt::to_long(pmt::dict_ref(frame_info, pmt::string_to_symbol("cr"), err));
+            m_cr = cr;
             m_pay_len = pmt::to_double(pmt::dict_ref(frame_info, pmt::string_to_symbol("pay_len"), err));
             m_has_crc = pmt::to_long(pmt::dict_ref(frame_info, pmt::string_to_symbol("crc"), err));
             uint8_t ldro_mode = pmt::to_long(pmt::dict_ref(frame_info, pmt::string_to_symbol("ldro_mode"), err));
             m_invalid_header = pmt::to_double(pmt::dict_ref(frame_info, pmt::string_to_symbol("err"), err));
 
-            if (m_long_interleaving)
-            {
-                // Implicit-header parameters are fixed: cache them, the frame-start tag carries them.
-                m_li_cr = m_cr;
-                m_li_pay_len = m_pay_len;
-                m_li_has_crc = m_has_crc;
-                m_li_config_known = true;
-                return;
-            }
             if (m_invalid_header)
             {
                 m_state = DETECT;
@@ -429,20 +424,26 @@ namespace gr
             }
             else
             {
-                if (ldro_mode == AUTO)
-                    m_ldro = (float)(1u << m_sf) * 1e3 / m_bw > LDRO_MAX_DURATION_MS;
-                else
-                    m_ldro = ldro_mode;
+                m_ldro = use_ldro(ldro_mode);
 
-                m_symb_numb = 8 + ceil((double)(2 * m_pay_len - m_sf + 2 + !m_impl_head * 5 + m_has_crc * 4) / (m_sf - 2 * m_ldro)) * (4 + m_cr);
+                if (cr_is_li(m_cr))
+                    m_symb_numb = 8 + li_layout(li_codeword_count(m_sf, m_impl_head, m_pay_len, m_has_crc), m_cr, m_sf, m_ldro, m_impl_head).n_symb;
+                else
+                    m_symb_numb = 8 + ceil((double)(2 * m_pay_len - m_sf + 2 + !m_impl_head * 5 + m_has_crc * 4) / (m_sf - 2 * m_ldro)) * (4 + m_cr);
                 m_received_head = true;
                 frame_info = pmt::dict_add(frame_info, pmt::intern("is_header"), pmt::from_bool(false));
                 frame_info = pmt::dict_add(frame_info, pmt::intern("symb_numb"), pmt::from_long(m_symb_numb));
                 frame_info = pmt::dict_delete(frame_info, pmt::intern("ldro_mode"));
 
                 frame_info = pmt::dict_add(frame_info, pmt::intern("ldro"), pmt::from_bool(m_ldro));
-                add_item_tag(0, nitems_written(0), pmt::string_to_symbol("frame_info"), frame_info);
+                if (m_symb_numb > 8) // otherwise the tag would end up on the first symbol of the next frame
+                    add_item_tag(0, nitems_written(0), pmt::string_to_symbol("frame_info"), frame_info);
             }
+        }
+
+        bool frame_sync_impl::use_ldro(uint8_t ldro_mode) const
+        {
+            return ldro_mode == AUTO ? (float)(1u << m_sf) * 1e3 / m_bw > LDRO_MAX_DURATION_MS : ldro_mode;
         }
 
         void frame_sync_impl::set_sf(int sf)
@@ -847,30 +848,22 @@ namespace gr
                         frame_info = pmt::dict_add(frame_info, pmt::intern("cfo_frac"), pmt::mp((float)m_cfo_frac));
                         frame_info = pmt::dict_add(frame_info, pmt::intern("sf"), pmt::mp((long)m_sf));
 
-                        m_li_frame = false;
-                        if (m_long_interleaving)
+                        m_li_frame = cr_is_li(m_li_cr);
+                        if (m_li_frame)
                         {
-                            if (!m_li_config_known)
-                            {
-                                std::cerr << RED << "[frame_sync_impl.cc] Long interleaving: frame parameters not received from the header decoder yet, decoding this frame without LI" << RESET << std::endl;
-                            }
-                            else
-                            {
-                                // One block for the whole frame; the downstream blocks read these keys.
-                                m_li_frame = true;
-                                m_symb_numb = li_symbol_count(2 * m_li_pay_len + (m_li_has_crc ? 4 : 0), m_li_cr, m_sf);
-                                frame_info = pmt::dict_add(frame_info, pmt::intern("long_interleaving"), pmt::PMT_T);
-                                frame_info = pmt::dict_add(frame_info, pmt::intern("cr"), pmt::from_long(m_li_cr));
-                                frame_info = pmt::dict_add(frame_info, pmt::intern("pay_len"), pmt::from_long(m_li_pay_len));
-                                frame_info = pmt::dict_add(frame_info, pmt::intern("crc"), pmt::from_bool(m_li_has_crc));
-                                frame_info = pmt::dict_add(frame_info, pmt::intern("symb_numb"), pmt::from_long(m_symb_numb));
-                                frame_info = pmt::dict_add(frame_info, pmt::intern("ldro"), pmt::PMT_F);
-                            }
+                            // Without explicit header, the whole frame is one block; the downstream blocks read these keys.
+                            m_ldro = use_ldro(m_li_ldro_mode);
+                            m_symb_numb = li_layout(li_codeword_count(m_sf, true, m_li_pay_len, m_li_has_crc), m_li_cr, m_sf, m_ldro, true).n_symb;
+                            frame_info = pmt::dict_add(frame_info, pmt::intern("cr"), pmt::from_long(m_li_cr));
+                            frame_info = pmt::dict_add(frame_info, pmt::intern("pay_len"), pmt::from_long(m_li_pay_len));
+                            frame_info = pmt::dict_add(frame_info, pmt::intern("crc"), pmt::from_long(m_li_has_crc));
+                            frame_info = pmt::dict_add(frame_info, pmt::intern("symb_numb"), pmt::from_long(m_symb_numb));
+                            frame_info = pmt::dict_add(frame_info, pmt::intern("ldro"), pmt::from_bool(m_ldro));
                         }
 
                         add_item_tag(0, nitems_written(0), pmt::string_to_symbol("frame_info"), frame_info);
 
-                        m_received_head = m_li_frame;  // LI frames need no header round trip
+                        m_received_head = m_li_frame;  // these frames don't wait for the header decoder
                         items_to_consume += m_samples_per_symbol / 4 + m_os_factor * m_cfo_int;
                         if (m_fine_sync && m_sf < 7)
                         {

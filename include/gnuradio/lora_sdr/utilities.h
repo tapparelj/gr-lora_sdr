@@ -6,6 +6,7 @@
 #include <iomanip>
 #include <numeric>
 #include <gnuradio/expj.h>
+#include <pmt/pmt.h>
 #include <volk/volk.h>
 #include <algorithm>
 
@@ -156,54 +157,128 @@ namespace gr {
         return result;
     }
 
-        /**
-         * @brief Long interleaving (LI) of the SX128x coding rates 4/6LI and 4/8LI: bit layout.
-         *
-         * In LI mode the n_cw codewords of a frame form a single interleaving block.
-         * The codewords, in this module's layout (4 + cr bits, MSB first, as hamming_enc
-         * produces them), are read out bit-position-major: bit 0 (MSB) of every
-         * codeword, then bit 1, and so on. The resulting stream fills the symbols least
-         * significant bit first. At SF7 and above the first 8 symbols carry sf - 2 bits
-         * (reduced rate, like the first block of a regular frame); all other symbols
-         * carry sf bits. The last symbol is padded with copies of stream bits 1, 2, ...
-         * Reverse-engineered from SX1280 frames of ExpressLRS 4.1 at 2.4 GHz
-         * (812.5 kHz, implicit header, no CRC): 4/6LI at SF5 with 8-byte payloads, 4/8LI
-         * at SF5, SF6, SF7 and SF8 with 8- and 13-byte payloads. 4/5LI and SF9 to SF12
-         * are assumed to follow the same rule but are not verified.
+        /*
+         * Coding rate values, as Semtech transceivers and the explicit header use them:
+         *   0: no parity, 1-4: 4/5, 4/6, 4/7, 4/8,
+         *   5-7: 4/5, 4/6, 4/8 with long interleaving (LI).
          */
-        inline uint32_t li_reduced_symbols(uint8_t sf)
+        static const uint8_t MAX_CR = 7;
+
+        inline bool cr_is_li(uint8_t cr)
         {
-            return sf >= 7 ? 8 : 0;
+            return cr > 4;
         }
 
-        inline uint32_t li_symbol_count(uint32_t n_cw, uint8_t cr, uint8_t sf)
+        /// Number of parity bits per codeword of a coding rate value.
+        inline uint8_t cr_parity_bits(uint8_t cr)
         {
-            const uint32_t bits = (4 + cr) * n_cw;
-            const uint32_t reduced_bits = li_reduced_symbols(sf) * (sf - 2);
-            const uint32_t rest = bits > reduced_bits ? bits - reduced_bits : 0;
-            return li_reduced_symbols(sf) + (rest + sf - 1) / sf;
+            return cr_is_li(cr) ? (cr == 7 ? 4 : cr - 4) : cr;
         }
 
-        /// Position of codeword bit `cw_bit` (MSB-first index) of codeword `cw_idx` in the LI stream.
-        inline uint32_t li_stream_index(uint32_t cw_idx, uint8_t cw_bit, uint32_t n_cw)
+        /**
+         * @brief Whether a frame_info tag starts a long interleaving block.
+         *
+         * That is the part after the explicit header block, or the whole frame in implicit header
+         * mode. The tag at the start of any other frame has no coding rate.
+         */
+        inline bool is_li_block(const pmt::pmt_t &frame_info)
         {
-            return cw_bit * n_cw + cw_idx;
+            return cr_is_li(pmt::to_long(pmt::dict_ref(frame_info, pmt::string_to_symbol("cr"), pmt::from_long(0))));
         }
 
-        /// Symbol and LSB-first bit index within that symbol's value (sf - 2 bits for a reduced-rate symbol) of LI stream position `t`.
-        inline void li_stream_position(uint32_t t, uint8_t sf, uint32_t &symbol, uint8_t &bit)
+        /**
+         * @brief Payload bytes carried by the explicit header block of an LI frame.
+         *
+         * The explicit header block is the same as without LI (CR 4/8, diagonal, sf - 2
+         * codewords, 5 of them for the header), but only whole payload bytes count: with an
+         * even sf the last codeword only repeats the next payload nibble and is ignored by
+         * receivers. The payload that follows is whitened from the start of the sequence again.
+         */
+        inline uint32_t li_header_payload_bytes(uint8_t sf, uint32_t pay_len)
         {
-            const uint32_t reduced_bits = li_reduced_symbols(sf) * (sf - 2);
-            if (t < reduced_bits)
+            return sf < 7 ? 0 : std::min<uint32_t>(pay_len, (sf - 7) / 2);
+        }
+
+        /// Number of codewords in the LI block of a frame.
+        inline uint32_t li_codeword_count(uint8_t sf, bool impl_head, uint32_t pay_len, bool has_crc)
+        {
+            return 2 * (pay_len + (has_crc ? 2 : 0) - (impl_head ? 0 : li_header_payload_bytes(sf, pay_len)));
+        }
+
+        /**
+         * @brief Bit layout of the long interleaving block.
+         *
+         * All codewords of a frame, except those of an explicit header block, form one block.
+         * They are read out bit position by bit position: the first bit (MSB in the layout
+         * of hamming_enc) of every codeword, then the second one, and so on. The stream fills
+         * the symbols least significant bit first. Symbols carry sf bits, or sf - 2 (reduced
+         * rate) with low datarate optimisation. In implicit header mode the first 8 symbols are
+         * reduced rate from SF7 on, as they are without LI. The end of the last symbol is
+         * filled with the stream again, taking the next codeword for each bit position.
+         *
+         * Checked against SX1280, SX1281 and SX1262 frames. The symbol count is the one of the
+         * time on air computation in the Semtech drivers.
+         */
+        class li_layout
+        {
+        public:
+            li_layout() = default;
+            li_layout(uint32_t n_codewords, uint8_t cr, uint8_t sf, bool ldro, bool impl_head)
+                : n_cw(n_codewords), cw_len(4 + cr_parity_bits(cr)),
+                  m_n_first(impl_head && sf >= 7 ? 8 : 0), m_first_bits(sf - 2),
+                  m_bits(ldro ? sf - 2 : sf)
             {
-                symbol = t / (sf - 2);
-                bit = t % (sf - 2);
+                const uint32_t coded = n_cw * cw_len;
+                const uint32_t first = m_n_first * m_first_bits;
+                n_symb = coded <= first ? (coded + m_first_bits - 1) / m_first_bits
+                                        : m_n_first + (coded - first + m_bits - 1) / m_bits;
             }
-            else
+
+            uint32_t n_cw = 0;   ///< codewords in the block
+            uint8_t cw_len = 0;  ///< bits per codeword
+            uint32_t n_symb = 0; ///< symbols in the block
+
+            /// Number of bits carried by a symbol of the block.
+            uint8_t symbol_bits(uint32_t symbol) const
             {
-                symbol = li_reduced_symbols(sf) + (t - reduced_bits) / sf;
-                bit = (t - reduced_bits) % sf;
+                return symbol < m_n_first ? m_first_bits : m_bits;
             }
+
+            /// Position in the stream of the least significant bit of a symbol.
+            uint32_t symbol_start(uint32_t symbol) const
+            {
+                return symbol < m_n_first ? symbol * m_first_bits
+                                          : m_n_first * m_first_bits + (symbol - m_n_first) * m_bits;
+            }
+
+            /// Codeword and bit (0: MSB) at a stream position. Returns false for the filling at the end.
+            bool codeword_bit(uint32_t position, uint32_t &codeword, uint8_t &bit) const
+            {
+                const uint32_t coded = n_cw * cw_len;
+                const bool data = position < coded;
+                if (!data)
+                    position = (position - coded) % coded;
+                bit = position / n_cw;
+                codeword = (position + (data ? 0 : 1)) % n_cw;
+                return data;
+            }
+
+        private:
+            uint32_t m_n_first = 0;
+            uint8_t m_first_bits = 0;
+            uint8_t m_bits = 0;
+        };
+
+        /// Layout of the long interleaving block that a frame_info tag starts, see is_li_block().
+        inline li_layout li_block_layout(const pmt::pmt_t &frame_info, uint8_t sf)
+        {
+            const auto get = [&](const char *key) {
+                return pmt::dict_ref(frame_info, pmt::string_to_symbol(key), pmt::string_to_symbol("error"));
+            };
+            // Only an implicit header frame starts with its long interleaving block
+            const bool impl_head = pmt::to_bool(get("is_header"));
+            return li_layout(li_codeword_count(sf, impl_head, pmt::to_long(get("pay_len")), pmt::to_long(get("crc"))),
+                             pmt::to_long(get("cr")), sf, pmt::to_bool(get("ldro")), impl_head);
         }
     }
 }

@@ -18,6 +18,8 @@ namespace gr {
         uint8_t m_payload_len;///< The payload length in bytes
         bool m_has_crc;///< Specify the usage of a payload CRC
         uint8_t m_cr;///< Coding rate
+        uint8_t m_sf = 0; ///< Spreading factor of the frame
+        uint32_t m_li_head_bytes = 0; ///< Payload bytes in the explicit header block of a long interleaving frame
         uint8_t m_ldro_mode; ///< use low datarate optimisation 
 
         uint8_t header_chk; ///< The header checksum received in the header
@@ -25,6 +27,11 @@ namespace gr {
         uint32_t pay_cnt;///< The number of payload nibbles received
         uint32_t nout;///< The number of data nibbles to output
         bool is_header ;///< Indicate that we need to decode the header
+
+        /**
+         *  \brief  Output the payload and CRC nibbles out of n input nibbles; returns their number.
+         */
+        int payload_work(const uint8_t *in, uint8_t *out, int n);
 
         /**
          *  \brief  Reset the block variables for a new frame.

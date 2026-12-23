@@ -16,7 +16,7 @@
 /* BINDTOOL_GEN_AUTOMATIC(0) */
 /* BINDTOOL_USE_PYGCCXML(0) */
 /* BINDTOOL_HEADER_FILE(interleaver.h)                                        */
-/* BINDTOOL_HEADER_FILE_HASH(5f0cf7141f53fe44844d9971b627c202) */
+/* BINDTOOL_HEADER_FILE_HASH(0203ddb20702e9aeb381bc58d7a584c1) */
 /***********************************************************************************/
 
 #include <pybind11/complex.h>
@@ -37,7 +37,7 @@ void bind_interleaver(py::module &m) {
              std::shared_ptr<interleaver>>(m, "interleaver", D(interleaver))
 
       .def(py::init(&interleaver::make), py::arg("cr"), py::arg("sf"),
-           py::arg("ldro"), py::arg("bw"), py::arg("long_interleaving") = false,
+           py::arg("ldro"), py::arg("bw"), py::arg("impl_head") = false,
            D(interleaver, make))
 
       .def("set_cr", &interleaver::set_cr, py::arg("cr"),

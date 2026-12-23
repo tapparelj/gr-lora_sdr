@@ -52,10 +52,11 @@ namespace gr {
        * creating new instances.
        */
       /*!
-       * \param long_interleaving SX128x long interleaving: all codewords use the coding rate cr,
-       *        no 4/8 first block.
+       * \param cr coding rate, 5 to 7 for long interleaving (4/5, 4/6 and 4/8)
+       * \param impl_head implicit header mode. Only used with long interleaving, where a frame
+       *        without explicit header has no first block of CR 4/8 codewords.
        */
-      static sptr make(uint8_t cr, uint8_t sf, bool long_interleaving = false);
+      static sptr make(uint8_t cr, uint8_t sf, bool impl_head = false);
     };
 
   } // namespace lora_sdr

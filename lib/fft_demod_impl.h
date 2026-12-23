@@ -46,7 +46,10 @@ namespace gr {
       std::vector< std::vector<LLR> > LLRs_block; ///< Stores the LLRs to be outputted once a full bloc has been received
       bool is_header;                  ///< Indicate that the first block hasn't been fully received
       uint32_t block_size;            ///< The number of lora symbol in one block
-      bool m_long_interleaving = false; ///< current frame uses long interleaving: one full-rate block
+      bool m_reduced_rate = false;    ///< The current symbol carries sf - 2 bits
+      bool m_li_block = false;        ///< Receiving a long interleaving block
+      li_layout m_li;                 ///< Layout of the long interleaving block
+      uint32_t m_li_symb_cnt = 0;     ///< Symbols of the long interleaving block received
      
       #ifdef GRLORA_MEASUREMENTS
       std::ofstream energy_file;
@@ -68,6 +71,17 @@ namespace gr {
        *          The pointer to the symbol beginning.
        */
       uint16_t get_symbol_val(const gr_complex *samples);
+
+      /**
+       *  \brief  Symbol value (before Gray mapping) for an FFT bin.
+       *
+       *  Values are sent on bin value + 1, or 4 * value + 1 at reduced rate. There, the bins
+       *  4 * value to 4 * value + 3 are taken, to tolerate a drift in both directions.
+       */
+      uint32_t bin_to_symbol(uint32_t bin) const
+      {
+        return m_reduced_rate ? bin / 4 : mod((long)bin - 1, 1 << m_sf);
+      }
 
       /**
        * @brief Set spreading factor and init vector sizes accordingly
