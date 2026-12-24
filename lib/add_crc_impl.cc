@@ -127,8 +127,10 @@ namespace gr
                 for (int i = 0; i < (int)m_payload_len - 2; i++)
                     crc = crc16(crc, m_payload[i]);
 
-                //XOR the obtained CRC with the last 2 data bytes
-                crc = crc ^ m_payload[m_payload_len - 1] ^ (m_payload[m_payload_len - 2] << 8);
+                //XOR the obtained CRC with the last 2 data bytes (a 1-byte payload has only the low one)
+                crc ^= m_payload[m_payload_len - 1];
+                if (m_payload_len > 1)
+                    crc ^= m_payload[m_payload_len - 2] << 8;
                 //Place the CRC in the correct output nibble
                 out[nitems_to_process] = ((crc & 0x000F));
                 out[nitems_to_process + 1] = ((crc & 0x00F0) >> 4);
