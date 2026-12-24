@@ -2,7 +2,7 @@
 - Add long interleaving, selected with the coding rate values Semtech transceivers use: 5 (4/5LI), 6 (4/6LI) and 7 (4/8LI)
     - Implicit and explicit header (SF7 to SF12), with or without low datarate optimisation. With an explicit header the receiver recognises it from the coding rate in the header
     - _header_ has a new optional parameter `sf`, needed for long interleaving with an explicit header. _hamming\_enc_ and _interleaver_ have a new optional parameter `impl_head`, needed for long interleaving with an implicit header
-    - Verified on frames of an SX1280 (SF5 to SF8) and an SX1262 (SF7 to SF12)
+    - Verified on frames of an SX1280 (SF5 to SF8), and in both directions with an SX1262, an LR1110 and an LR2021 (SF7 to SF12)
 - Add the two fine-synchronisation up-chirps the SX1280 inserts after the SFD at SF5/SF6 to _modulate_ and _frame\_sync_ (option `fine_sync`)
 - Fix _frame\_sync_ reading outside its buffer when a large CFO/STO estimate moves the network-ID window (segfault)
 - Fix 1-byte payloads with CRC: _crc\_verif_ rejected them and then corrupted the frames after them, _add\_crc_ read outside its buffer

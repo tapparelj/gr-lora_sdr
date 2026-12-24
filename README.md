@@ -33,7 +33,7 @@ In the GNU Radio implementation of the LoRa Tx and Rx chains the user can choose
 
 ## Functionalities
 
-- Sending and receiving LoRa packets between USRP-USRP and USRP-commercial LoRa transceiver (tested with RFM95, SX1276, SX1262).
+- Sending and receiving LoRa packets between USRP-USRP and USRP-commercial LoRa transceiver (tested with RFM95, SX1276, SX1262, LR1110, LR2021).
 
 - Parameters available:
 	- Spreading factors: 5-12*
@@ -49,9 +49,12 @@ In the GNU Radio implementation of the LoRa Tx and Rx chains the user can choose
 
 \* Spreading factors 5 and 6 are not compatible with SX126x (`fine_sync` is untested with SX126x).
 
-\** The coding rate values are those of the explicit header, so a receiver in explicit header mode needs no setting. With an explicit header, long interleaving needs SF7 to SF12. Semtech gives a maximum payload of 253 bytes when the CRC is on. Verified by receiving:
-- SX1262: explicit header with 4/5LI (SF7, SF10), 4/6LI (SF7, SF11) and 4/8LI (SF7, SF9, SF12 with low datarate optimisation), implicit header with 4/8LI at SF7; payloads of 13 and 100 bytes. The transmit chain makes the same symbols, but was not tested over the air.
-- SX1280 (ExpressLRS 2.4 GHz, 812.5 kHz, implicit header, no CRC): 4/6LI at SF5 and 4/8LI at SF5 to SF8, with 8- and 13-byte payloads.
+\** The coding rate values are those of the explicit header, so a receiver in explicit header mode needs no setting. With an explicit header, long interleaving needs SF7 to SF12. Semtech gives a maximum payload of 253 bytes when the CRC is on. Verified with:
+- LR1110 and LR2021, in both directions: explicit header with 4/5LI (SF7, SF10), 4/6LI (SF7, SF8, SF11) and 4/8LI (SF7, SF9, SF12), implicit header with 4/5LI (SF9), 4/6LI (SF12) and 4/8LI (SF7); payloads of 3 to 253 bytes, low datarate optimisation at SF12.
+- SX1262: transmitting to it with the same settings; receiving from it with an explicit header at the same settings except SF8, and with an implicit header at SF7, payloads of 13 and 100 bytes.
+- SX1280 (ExpressLRS 2.4 GHz, 812.5 kHz, implicit header, no CRC), receiving only: 4/6LI at SF5 and 4/8LI at SF5 to SF8, with 8- and 13-byte payloads.
+
+With an implicit header at SF12, the SX1262 we tested read the first payload symbol without correcting the carrier frequency offset. When the signal was 3.5 kHz or more too low, it lost some 4/5LI and 4/6LI packets, depending on their contents. The LR1110 and LR2021 received the same signals without loss, and an explicit header avoids the problem because the header block has a 4/8 code.
 
 ## Reference
 ### Original publication
