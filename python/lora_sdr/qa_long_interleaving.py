@@ -342,6 +342,39 @@ class qa_long_interleaving(gr_unittest.TestCase):
                                                    samp_rate=samp_rate, soft_decoding=soft_decoding),
                                      "0b30557a9fc4e90e33587da2c7")
 
+    def test_025_loopback_255_bytes_with_crc(self):
+        """The longest block a header can announce: more codewords than fit in the deinterleaver's output at once."""
+        for sf, cr, impl_head in ((7, 7, False), (8, 5, False), (5, 5, True), (6, 6, True), (7, 6, True), (9, 7, True)):
+            with self.subTest(sf=sf, cr=cr, impl_head=impl_head):
+                self._loopback(sf=sf, cr=cr, impl_head=impl_head, has_crc=True, pay_len=255, soft_decoding=True,
+                               samp_rate=2 * BW, n_frames=3)
+
+    def test_026_deinterleave_in_portions(self):
+        """The same codewords and tags, however little output space there is."""
+        for sf, cr, pay_len, has_crc, n_symb in ((7, 7, 255, True, 590), (12, 5, 1, False, 1)):
+            symbols = np.random.default_rng(sf + pay_len).integers(0, 1 << sf, 2 * n_symb).tolist()
+            tags = [tag for i in range(2) for tag in frame_tags(i * n_symb, n_symb, sf, cr, pay_len, has_crc=has_crc)]
+            n_cw = 2 * (pay_len + 2 * has_crc)
+            results = []
+            for space in (None, 100, 7, 1):
+                with self.subTest(sf=sf, pay_len=pay_len, space=space):
+                    deinterleaver = lora_sdr.deinterleaver(False)
+                    if space:
+                        deinterleaver.set_max_noutput_items(space)
+                    sink = blocks.vector_sink_b()
+                    tb = gr.top_block()
+                    tb.connect(blocks.vector_source_s(symbols, False, 1, tags), deinterleaver, sink)
+                    tb.start()
+                    deadline = time.time() + 5
+                    while len(sink.data()) < 2 * n_cw and time.time() < deadline:
+                        time.sleep(0.01)
+                    tb.stop()
+                    tb.wait()
+                    results.append(list(sink.data()))
+                    self.assertEqual(len(sink.data()), 2 * n_cw)
+                    self.assertEqual([tag.offset for tag in sink.tags()], [0, n_cw])
+                    self.assertEqual(results[-1], results[0])
+
     def test_006_real_sx1280_iq(self):
         """Two real SX1280 frames (3.25 MS/s, channel-centred) through the receiver."""
         self.assertEqual(self._real_iq("sx1280_elrs_sf6_li_2pkt.ci16", 2455400000, SF, 7, PAY_LEN, True),

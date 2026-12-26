@@ -21,6 +21,7 @@ namespace gr {
       bool m_li_block = false;        ///< Receiving a long interleaving block
       li_layout m_li;                 ///< Layout of the long interleaving block
       uint32_t m_li_symb_cnt = 0;     ///< Symbols of the block received
+      uint32_t m_li_cw_cnt = 0;       ///< Codewords of the block handed out
       tag_t m_li_tag;                 ///< frame_info tag of the block
       std::vector<uint8_t> m_li_cw;   ///< Codewords of the block (hard decoding)
       std::vector<LLR> m_li_llr;      ///< LLRs of the codewords of the block, 8 per codeword (soft decoding)
@@ -29,6 +30,8 @@ namespace gr {
       void li_start(const tag_t &tag);
       /// Take symbols of a long interleaving block; returns the number of codewords produced.
       int li_work(const uint16_t *in1, const LLR *in2, uint8_t *out1, LLR *out2, int ninput, int noutput);
+      /// Hand out codewords of a complete block, as many as fit; returns their number.
+      int li_output(uint8_t *out1, LLR *out2, int noutput);
 
      public:
       deinterleaver_impl(bool soft_decoding);

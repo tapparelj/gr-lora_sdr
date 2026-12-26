@@ -42,6 +42,7 @@ namespace gr {
             m_li = li_block_layout(tag.value, m_sf);
             m_li_tag = tag;
             m_li_symb_cnt = 0;
+            m_li_cw_cnt = 0;
             m_li_block = m_li.n_symb > 0;
             if (m_soft_decoding)
                 m_li_llr.assign(m_li.n_cw * 8, 0);
@@ -52,9 +53,6 @@ namespace gr {
         int deinterleaver_impl::li_work(const uint16_t *in1, const LLR *in2, uint8_t *out1, LLR *out2, int ninput, int noutput) {
             int n = 0;
             while (n < ninput && m_li_symb_cnt < m_li.n_symb) {
-                if (m_li_symb_cnt + 1 == m_li.n_symb && (uint32_t)noutput < m_li.n_cw)
-                    break;  // the last symbol releases all codewords: wait until they fit
-
                 const uint32_t start = m_li.symbol_start(m_li_symb_cnt);
                 for (uint8_t b = 0; b < m_li.symbol_bits(m_li_symb_cnt); b++) {
                     uint32_t codeword;
@@ -69,18 +67,31 @@ namespace gr {
                 n++;
                 m_li_symb_cnt++;
             }
-            consume_each(n);
-            if (m_li_symb_cnt < m_li.n_symb)
+            if (m_li_symb_cnt < m_li.n_symb) {
+                consume_each(n);
                 return 0;
+            }
+            consume_each(n - 1);  // the last symbol stays until all codewords are out, so that we are called again
+            return li_output(out1, out2, noutput);
+        }
 
-            m_li_block = false;
-            m_li_tag.offset = nitems_written(0);
-            add_item_tag(0, m_li_tag);
+        int deinterleaver_impl::li_output(uint8_t *out1, LLR *out2, int noutput) {
+            if (m_li_cw_cnt == 0) {
+                m_li_tag.offset = nitems_written(0);
+                add_item_tag(0, m_li_tag);
+            }
+            // The codewords of a long payload can be more than the scheduler ever offers space for at once
+            const uint32_t n = std::min<uint32_t>(noutput, m_li.n_cw - m_li_cw_cnt);
             if (m_soft_decoding)
-                std::copy(m_li_llr.begin(), m_li_llr.end(), out2);
+                std::copy_n(m_li_llr.begin() + m_li_cw_cnt * 8, n * 8, out2);
             else
-                std::copy(m_li_cw.begin(), m_li_cw.end(), out1);
-            return m_li.n_cw;
+                std::copy_n(m_li_cw.begin() + m_li_cw_cnt, n, out1);
+            m_li_cw_cnt += n;
+            if (m_li_cw_cnt == m_li.n_cw) {
+                consume_each(1);
+                m_li_block = false;
+            }
+            return n;
         }
 
         int deinterleaver_impl::general_work(int noutput_items,
@@ -91,6 +102,9 @@ namespace gr {
             const LLR *in2 = (const LLR *)input_items[0];
             uint8_t *out1 = (uint8_t *)output_items[0];
             LLR *out2 = (LLR *)output_items[0];
+
+            if (m_li_block && m_li_symb_cnt == m_li.n_symb)
+                return li_output(out1, out2, noutput_items);  // the rest of the codewords
 
             std::vector<tag_t> tags;
             get_tags_in_window(tags, 0, 0, ninput_items[0], pmt::string_to_symbol("frame_info"));
