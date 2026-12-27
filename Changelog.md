@@ -1,3 +1,5 @@
+# Unreleased
+- Fix 1-byte payloads with CRC: _crc\_verif_ rejected them and then corrupted the frames after them, _add\_crc_ read outside its buffer
 # v0.5.8
 - Add option to ignore sync words checks and print the received values
 # v0.5.7
