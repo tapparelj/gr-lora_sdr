@@ -1,3 +1,5 @@
+# Unreleased
+- Convert one-byte sync words to the symbols an SX126x sends (signed nibbles times 8, modulo 2^SF): 0x2B at SF10 is now [16,984] instead of [16,88]
 # v0.5.8
 - Add option to ignore sync words checks and print the received values
 # v0.5.7

@@ -42,11 +42,10 @@ namespace gr
             build_ref_chirps(&m_upchirp[0], &m_downchirp[0], m_sf,m_os_factor);
 
             //Convert given sync word into the two modulated values in preamble
+            m_sync_word_byte = -1;
             if(m_sync_words.size()==1){
-                uint16_t tmp = m_sync_words[0];
-                m_sync_words.resize(2,0);
-                m_sync_words[0] = ((tmp&0xF0)>>4)<<3;
-                m_sync_words[1] = (tmp&0x0F)<<3;
+                m_sync_word_byte = m_sync_words[0] & 0xFF;
+                m_sync_words = sync_word_to_symbols(m_sync_word_byte, m_sf);
             }
             if (preamble_len<5)
             {
@@ -80,6 +79,8 @@ namespace gr
             if (new_sf != m_sf) {
                 m_sf = new_sf;
                 std::cout<<"New sf Modulate "<< static_cast<int>(m_sf) <<std::endl;
+                if (m_sync_word_byte >= 0) // the sync symbols of a one-byte sync word depend on SF
+                    m_sync_words = sync_word_to_symbols(m_sync_word_byte, m_sf);
             }
             if (new_bw != m_bw) {
                 m_bw = new_bw;

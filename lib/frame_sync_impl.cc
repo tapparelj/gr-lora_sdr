@@ -50,12 +50,11 @@ namespace gr
             m_impl_head = impl_head;
 
             // Convert given sync word into the two modulated values in preamble
+            m_sync_word_byte = -1;
             if (m_sync_words.size() == 1)
             {
-                uint16_t tmp = m_sync_words[0];
-                m_sync_words.resize(2, 0);
-                m_sync_words[0] = ((tmp & 0xF0) >> 4) << 3;
-                m_sync_words[1] = (tmp & 0x0F) << 3;
+                m_sync_word_byte = m_sync_words[0] & 0xFF;
+                m_sync_words = sync_word_to_symbols(m_sync_word_byte, m_sf);
             }
 
             m_number_of_bins = (uint32_t)(1u << m_sf);
@@ -430,6 +429,8 @@ namespace gr
         void frame_sync_impl::set_sf(int sf)
         {
             m_sf = sf;
+            if (m_sync_word_byte >= 0) // the sync symbols of a one-byte sync word depend on SF
+                m_sync_words = sync_word_to_symbols(m_sync_word_byte, m_sf);
             m_number_of_bins = (uint32_t)(1u << m_sf);
             m_samples_per_symbol = m_number_of_bins * m_os_factor;
             additional_symbol_samp.resize(2 * m_samples_per_symbol);
