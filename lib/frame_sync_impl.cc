@@ -429,7 +429,11 @@ namespace gr
                 if (cr_is_li(m_cr))
                     m_symb_numb = 8 + li_layout(li_codeword_count(m_sf, m_impl_head, m_pay_len, m_has_crc), m_cr, m_sf, m_ldro, m_impl_head).n_symb;
                 else
-                    m_symb_numb = 8 + ceil((double)(2 * m_pay_len - m_sf + 2 + !m_impl_head * 5 + m_has_crc * 4) / (m_sf - 2 * m_ldro)) * (4 + m_cr);
+                {
+                    // codewords that don't fit in the first block, none for a very short payload
+                    const int n_codewords = 2 * (int)m_pay_len - m_sf + 2 + !m_impl_head * 5 + m_has_crc * 4;
+                    m_symb_numb = 8 + (n_codewords > 0 ? ceil((double)n_codewords / (m_sf - 2 * m_ldro)) * (4 + m_cr) : 0);
+                }
                 m_received_head = true;
                 frame_info = pmt::dict_add(frame_info, pmt::intern("is_header"), pmt::from_bool(false));
                 frame_info = pmt::dict_add(frame_info, pmt::intern("symb_numb"), pmt::from_long(m_symb_numb));

@@ -12,6 +12,7 @@
 - Fix _deinterleaver_ losing codewords when the next block is slower: it always wrote a whole block, also when there was less room for it. Messages "Not enough output space!" came from there
 - Fix _header\_decoder_ returning too many items when an implicit header frame arrives in several pieces
 - Fix _fft\_demod_ writing a full block when the output buffer has less room
+- Fix receiver stopping after the first frame that fits in the first interleaver block, e.g. 1 or 2 bytes with an implicit header at SF12, or 1 byte with an explicit header and no CRC at SF10
 # v0.5.8
 - Add option to ignore sync words checks and print the received values
 # v0.5.7

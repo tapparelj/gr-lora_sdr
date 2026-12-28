@@ -48,3 +48,4 @@ GR_ADD_TEST(qa_crc_verif_frames ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_mo
 GR_ADD_TEST(qa_long_interleaving ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_long_interleaving.py)
 GR_ADD_TEST(qa_deinterleaver ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_deinterleaver.py)
 GR_ADD_TEST(qa_header_decoder ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_header_decoder.py)
+GR_ADD_TEST(qa_short_frames ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_short_frames.py)
