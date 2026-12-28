@@ -105,9 +105,13 @@ namespace gr
                     }
                 }
             }
-            if (is_header && nitem_to_process < 5 && !m_impl_header) //ensure to have a full PHY header to process
-            {
-                nitem_to_process = 0;
+            if (is_header && nitem_to_process < header_len && !m_impl_header)
+            { // The first block of SF5 and SF6 is too short for an explicit header: drop it and wait for the next frame
+                if (m_print_header)
+                    std::cout << RED << "SF5 and SF6 need an implicit header!" << RESET << std::endl << std::endl;
+                publish_frame_info(m_cr, m_payload_len, m_has_crc, m_ldro_mode, 1);
+                consume_each(nitem_to_process);
+                return 0;
             }
             if (is_header)
             {
