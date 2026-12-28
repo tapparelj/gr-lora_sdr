@@ -115,18 +115,21 @@ namespace gr
             if ((in_buff.size() >= m_payload_len + 2) && m_crc_presence)
             { // wait for all the payload to come
 
-                if (m_payload_len < 2)
-                { // undefined CRC
-                    std::cout << "CRC not supported for payload smaller than 2 bytes" << std::endl;
+                if (m_payload_len == 0)
+                { // undefined CRC, drop it so that the next frame isn't affected
+                    std::cout << "CRC not supported for empty payload" << std::endl;
+                    in_buff.erase(in_buff.begin(), in_buff.begin() + 2);
                     return 0;
                 }
                 else
                 {
                     // calculate CRC on the N-2 firsts data bytes
-                    m_crc = crc16(&in_buff[0], m_payload_len - 2);
+                    m_crc = m_payload_len > 2 ? crc16(&in_buff[0], m_payload_len - 2) : 0;
 
-                    // XOR the obtained CRC with the last 2 data bytes
-                    m_crc = m_crc ^ in_buff[m_payload_len - 1] ^ (in_buff[m_payload_len - 2] << 8);
+                    // XOR the obtained CRC with the last 2 data bytes (a 1-byte payload has only the low one)
+                    m_crc ^= in_buff[m_payload_len - 1];
+                    if (m_payload_len > 1)
+                        m_crc ^= in_buff[m_payload_len - 2] << 8;
 #ifdef GRLORA_DEBUG
                     for (int i = 0; i < (int)m_payload_len + 2; i++)
                         std::cout << std::hex << (int)in_buff[i] << std::dec << std::endl;
