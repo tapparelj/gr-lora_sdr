@@ -6,6 +6,7 @@
 - Add the two fine-synchronisation up-chirps the SX1280 inserts after the SFD at SF5/SF6 to _modulate_ and _frame\_sync_ (option `fine_sync`)
 - Fix _frame\_sync_ reading outside its buffer when a large CFO/STO estimate moves the network-ID window (segfault)
 - Fix 1-byte payloads with CRC: _crc\_verif_ rejected them and then corrupted the frames after them, _add\_crc_ read outside its buffer
+- Fix _header\_decoder_ blocking the receiver and using more and more memory after the first frame at SF5 or SF6 with an explicit header, which these spreading factors don't support
 - Fix _crc\_verif_ when several frames reach it in one call: the later ones were held back or checked with the wrong length, and the frames after them were corrupted too
 - Fix _fft\_demod_ failing on reduced rate symbols (first block and low datarate optimisation) when the frequency drifts down by more than half a bin; they now tolerate 1.5 bins down and 2.5 up instead of 0.5 and 3.5
 - Fix _deinterleaver_ losing codewords when the next block is slower: it always wrote a whole block, also when there was less room for it. Messages "Not enough output space!" came from there
