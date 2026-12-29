@@ -44,7 +44,7 @@ class qa_header_decoder(gr_unittest.TestCase):
                 tb.msg_connect((header_decoder, "frame_info"), (messages, "store"))
                 tb.start()
                 deadline = time.time() + 2
-                while len(sink.data()) < len(payload) and messages.num_messages() <= 3 and time.time() < deadline:
+                while (len(sink.data()) < len(payload) or messages.num_messages() < 3) and messages.num_messages() <= 3 and time.time() < deadline:
                     time.sleep(0.01)
                 tb.stop()
                 tb.wait()
