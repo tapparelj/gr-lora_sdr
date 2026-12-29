@@ -167,13 +167,14 @@ namespace gr
                         std::cout << "should have " << (int)header_chk << std::endl;
                         std::cout << "got: " << (int)(c4 << 4) + (c3 << 3) + (c2 << 2) + (c1 << 1) + c0 << std::endl;
 #endif
-                        noutput_items = nitem_to_process - header_len;
+                        // the rest of the block is padding if the payload is very short
+                        noutput_items = std::min<int>(nitem_to_process - header_len, m_payload_len * 2 + (m_has_crc ? 4 : 0));
                     }
                     publish_frame_info(m_cr, m_payload_len, m_has_crc, m_ldro_mode, head_err);
                     // print("pub header info");
-                    for (int i = header_len, j = 0; i < nitem_to_process; i++, j++)
+                    for (int i = 0; i < noutput_items; i++)
                     {
-                        out[j] = in[i];
+                        out[i] = in[header_len + i];
                         pay_cnt++;
                     }
                     consume_each(nitem_to_process);

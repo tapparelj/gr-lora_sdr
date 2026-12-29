@@ -1,6 +1,7 @@
 # Unreleased
 - Fix 1-byte payloads with CRC: _crc\_verif_ rejected them and then corrupted the frames after them, _add\_crc_ read outside its buffer
 - Fix _crc\_verif_ when several frames reach it in one call: the later ones were held back or checked with the wrong length, and the frames after them were corrupted too
+- Fix receiver stopping after the first frame that fits in the first interleaver block, e.g. 1 or 2 bytes with an implicit header at SF12, or 1 byte with an explicit header and no CRC at SF10
 # v0.5.8
 - Add option to ignore sync words checks and print the received values
 # v0.5.7
