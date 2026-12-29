@@ -416,14 +416,17 @@ namespace gr
                 else
                     m_ldro = ldro_mode;
 
-                m_symb_numb = 8 + ceil((double)(2 * m_pay_len - m_sf + 2 + !m_impl_head * 5 + m_has_crc * 4) / (m_sf - 2 * m_ldro)) * (4 + m_cr);
+                // codewords that don't fit in the first block, none for a very short payload
+                const int n_codewords = 2 * (int)m_pay_len - m_sf + 2 + !m_impl_head * 5 + m_has_crc * 4;
+                m_symb_numb = 8 + (n_codewords > 0 ? ceil((double)n_codewords / (m_sf - 2 * m_ldro)) * (4 + m_cr) : 0);
                 m_received_head = true;
                 frame_info = pmt::dict_add(frame_info, pmt::intern("is_header"), pmt::from_bool(false));
                 frame_info = pmt::dict_add(frame_info, pmt::intern("symb_numb"), pmt::from_long(m_symb_numb));
                 frame_info = pmt::dict_delete(frame_info, pmt::intern("ldro_mode"));
 
                 frame_info = pmt::dict_add(frame_info, pmt::intern("ldro"), pmt::from_bool(m_ldro));
-                add_item_tag(0, nitems_written(0), pmt::string_to_symbol("frame_info"), frame_info);
+                if (m_symb_numb > 8) // otherwise the tag would end up on the first symbol of the next frame
+                    add_item_tag(0, nitems_written(0), pmt::string_to_symbol("frame_info"), frame_info);
             }
         }
 
