@@ -1,5 +1,6 @@
 # Unreleased
 - Fix 1-byte payloads with CRC: _crc\_verif_ rejected them and then corrupted the frames after them, _add\_crc_ read outside its buffer
+- Fix _header\_decoder_ blocking the receiver and using more and more memory after the first frame at SF5 or SF6 with an explicit header, which these spreading factors don't support
 - Fix _crc\_verif_ when several frames reach it in one call: the later ones were held back or checked with the wrong length, and the frames after them were corrupted too
 # v0.5.8
 - Add option to ignore sync words checks and print the received values
