@@ -24,4 +24,6 @@ static const char *__doc_gr_lora_sdr_header_set_cr = R"doc()doc";
 
 static const char *__doc_gr_lora_sdr_header_get_cr = R"doc()doc";
 
+static const char *__doc_gr_lora_sdr_header_set_sf = R"doc()doc";
+
 static const char *__doc_gr_lora_sdr_header_make = R"doc()doc";

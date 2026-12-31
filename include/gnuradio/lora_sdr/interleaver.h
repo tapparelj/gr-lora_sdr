@@ -49,7 +49,12 @@ namespace gr {
        * class. lora_sdr::interleaver::make is the public interface for
        * creating new instances.
        */
-      static sptr make(uint8_t cr, uint8_t sf, uint8_t ldro, int bw);
+      /*!
+       * \param cr coding rate, 5 to 7 for long interleaving (4/5, 4/6 and 4/8), see li_layout
+       * \param impl_head implicit header mode. Only used with long interleaving, where a frame
+       *        without explicit header is a single block.
+       */
+      static sptr make(uint8_t cr, uint8_t sf, uint8_t ldro, int bw, bool impl_head = false);
     };
 
   } // namespace lora_sdr

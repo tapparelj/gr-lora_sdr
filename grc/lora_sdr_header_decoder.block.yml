@@ -55,7 +55,7 @@ documentation: |-
     In implicit header mode, the values given as parameters will be transmitted to the other blocks.     
     Parameters:
         impl_head: indicate the usage of implicit header mode (explicit otherwise)
-        CR: coding rate        
+        CR: coding rate: 0 to 4 for 4/4 to 4/8, 5 to 7 for 4/5, 4/6 and 4/8 with long interleaving
         pay_len: payload length in bytes       
         has_crc: indicate the presence of a payload CRC
         LDRO: Use of low datarate optimisation mode ('Auto': enabled for symbols durations > 16ms)

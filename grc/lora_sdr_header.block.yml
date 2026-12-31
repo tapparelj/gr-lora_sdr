@@ -14,6 +14,11 @@ parameters:
     label: CR
     dtype: int
     default: 'cr'
+-   id: sf
+    label: SF
+    dtype: int
+    default: 0
+    hide: part
 
 
 inputs:
@@ -26,16 +31,18 @@ outputs:
 
 templates:
     imports: import gnuradio.lora_sdr as lora_sdr
-    make: lora_sdr.header(${impl_head}, ${has_crc}, ${cr})
+    make: lora_sdr.header(${impl_head}, ${has_crc}, ${cr}, ${sf})
     callbacks:
         - set_cr(${cr})
+        - set_sf(${sf})
 
 documentation: |-
     Add the explicit header in the beginning of a frame if this mode is specified.
         Parameters:
             impl_head: indicate to use the implicit header mode (explicit otherwise)
             has_crc: indicate the presence of a payload crc
-            CR: coding rate
+            CR: coding rate: 0 to 4 for 4/4 to 4/8, 5 to 7 for 4/5, 4/6 and 4/8 with long interleaving
+            SF: spreading factor, needed with long interleaving and an explicit header
             
         Input:
             in: stream of payload nibbles

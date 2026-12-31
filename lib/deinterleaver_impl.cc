@@ -33,7 +33,69 @@ namespace gr {
         deinterleaver_impl::~deinterleaver_impl() {}
 
         void deinterleaver_impl::forecast(int noutput_items, gr_vector_int &ninput_items_required) {
-            ninput_items_required[0] = 4;
+            ninput_items_required[0] = 1; // an LI block can be shorter than any other block
+        }
+
+        void deinterleaver_impl::li_start(const tag_t &tag) {
+            if (pmt::to_bool(pmt::dict_ref(tag.value, pmt::string_to_symbol("is_header"), pmt::PMT_F)))
+                m_sf = pmt::to_long(pmt::dict_ref(tag.value, pmt::string_to_symbol("sf"), pmt::string_to_symbol("error")));
+            m_li = li_block_layout(tag.value, m_sf);
+            m_tag = tag;
+            m_has_tag = true;
+            m_li_symb_cnt = 0;
+            m_li_block = m_li.n_symb > 0;
+            if (m_soft_decoding)
+                m_llr.assign(m_li.n_cw * 8, 0);
+            else
+                m_cw.assign(m_li.n_cw, 0);
+        }
+
+        int deinterleaver_impl::li_work(const uint16_t *in1, const LLR *in2, uint8_t *out1, LLR *out2, int ninput, int noutput) {
+            int n = 0;
+            while (n < ninput && m_li_symb_cnt < m_li.n_symb) {
+                const uint32_t start = m_li.symbol_start(m_li_symb_cnt);
+                for (uint8_t b = 0; b < m_li.symbol_bits(m_li_symb_cnt); b++) {
+                    uint32_t codeword;
+                    uint8_t bit;
+                    if (!m_li.codeword_bit(start + b, codeword, bit))
+                        break;  // only filling from here
+                    if (m_soft_decoding)
+                        m_llr[codeword * 8 + bit] = in2[n * MAX_SF + m_sf - 1 - b];  // LLRs are MSB first
+                    else
+                        m_cw[codeword] |= ((in1[n] >> b) & 1u) << (m_li.cw_len - 1 - bit);
+                }
+                n++;
+                m_li_symb_cnt++;
+            }
+            if (m_li_symb_cnt < m_li.n_symb) {
+                consume_each(n);
+                return 0;
+            }
+            consume_each(n - 1);
+            m_symb_left = 1;
+            m_n_cw = m_li.n_cw;
+            m_cw_cnt = 0;
+            return output_codewords(out1, out2, noutput);
+        }
+
+        int deinterleaver_impl::output_codewords(uint8_t *out1, LLR *out2, int noutput) {
+            if (m_has_tag) {
+                m_tag.offset = nitems_written(0);
+                add_item_tag(0, m_tag);
+                m_has_tag = false;
+            }
+            const uint32_t n = std::min<uint32_t>(noutput, m_n_cw - m_cw_cnt);
+            if (m_soft_decoding)
+                std::copy_n(m_llr.begin() + m_cw_cnt * 8, n * 8, out2);
+            else
+                std::copy_n(m_cw.begin() + m_cw_cnt, n, out1);
+            m_cw_cnt += n;
+            if (m_cw_cnt == m_n_cw) {
+                consume_each(m_symb_left);
+                m_symb_left = 0;
+                m_li_block = false;
+            }
+            return n;
         }
 
         int deinterleaver_impl::general_work(int noutput_items,
@@ -45,8 +107,29 @@ namespace gr {
             uint8_t *out1 = (uint8_t *)output_items[0];
             LLR *out2 = (LLR *)output_items[0];
 
+            if (m_symb_left > 0)
+                return output_codewords(out1, out2, noutput_items);  // the rest of the block
+
             std::vector<tag_t> tags;
-            get_tags_in_window(tags, 0, 0, 1, pmt::string_to_symbol("frame_info"));
+            get_tags_in_window(tags, 0, 0, ninput_items[0], pmt::string_to_symbol("frame_info"));
+            int nitems_to_next_tag = ninput_items[0];
+            for (const tag_t &tag : tags) {
+                if (tag.offset != nitems_read(0)) {
+                    nitems_to_next_tag = tag.offset - nitems_read(0);
+                    break;
+                }
+            }
+            if (tags.size() && tags[0].offset != nitems_read(0))
+                tags.clear();  // only the tag of the block starting here matters below
+
+            if (tags.size()) {
+                m_li_block = false;
+                if (is_li_block(tags[0].value))
+                    li_start(tags[0]);
+            }
+            if (m_li_block)
+                return li_work(in1, in2, out1, out2, nitems_to_next_tag, noutput_items);
+
             if (tags.size()) {
                 pmt::pmt_t err = pmt::string_to_symbol("error");
                 m_is_header = pmt::to_bool(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("is_header"), err));
@@ -61,15 +144,18 @@ namespace gr {
                     m_ldro = pmt::to_bool(pmt::dict_ref(tags[0].value,pmt::string_to_symbol("ldro"),err));
                     // std::cout<<"\ndeinter_cr "<<tags[0].offset<<" - cr: "<<(int)m_cr<<"\n";
                 }
-                tags[0].offset = nitems_written(0);
-                add_item_tag(0, tags[0]);
-
             }
             sf_app = (m_is_header||m_ldro) ? m_sf - 2 : m_sf;  // Use reduced rate for the first block
             cw_len = m_is_header ? 8 : m_cr + 4;
             // std::cout << "sf_app " << +sf_app << " cw_len " << +cw_len << std::endl;
 
             if (ninput_items[0] >= cw_len) {  // wait for a full block to deinterleave
+                m_has_tag = tags.size() > 0;
+                if (m_has_tag)
+                    m_tag = tags[0];
+                m_symb_left = cw_len;
+                m_n_cw = sf_app;
+                m_cw_cnt = 0;
 
                 if (m_soft_decoding) {
                     // Create the empty matrices
@@ -92,9 +178,10 @@ namespace gr {
                         // std::cout << std::endl;
                     }
 
+                    m_llr.assign(sf_app * 8, 0);
                     for (uint32_t i = 0; i < sf_app; i++) {
                         // Write only the cw_len bits over the 8 bits space available
-                        memcpy(out2 + i * 8, deinter_bin[i].data(), cw_len * sizeof(LLR));
+                        memcpy(&m_llr[i * 8], deinter_bin[i].data(), cw_len * sizeof(LLR));
                     }
 
                 } 
@@ -128,8 +215,9 @@ namespace gr {
                     }
 
                     // transform codewords from binary vector to dec
+                    m_cw.resize(sf_app);
                     for (unsigned int i = 0; i < sf_app; i++) {
-                        out1[i] = bool2int(deinter_bin[i]);  // bool2int return uint32_t Maybe explicit conversion to uint8_t
+                        m_cw[i] = bool2int(deinter_bin[i]);  // bool2int return uint32_t Maybe explicit conversion to uint8_t
                     }
 
 #ifdef GRLORA_DEBUG
@@ -138,21 +226,15 @@ namespace gr {
                         for (int j = 0; j < int(cw_len); j++) {
                             std::cout << deinter_bin[i][j];
                         }
-                        std::cout << " 0x" << std::hex << (int)out1[i] << std::dec << std::endl;
+                        std::cout << " 0x" << std::hex << (int)m_cw[i] << std::dec << std::endl;
                     }
                     std::cout << std::endl;
 #endif
                     // if(is_first)
                     //     add_item_tag(0, nitems_written(0), pmt::string_to_symbol("header_len"), pmt::mp((long)sf_app));//sf_app is the header part size
 
-                    // consume_each(cw_len);
                 }
-                consume_each(cw_len);
-
-                if (noutput_items < sf_app)
-                    std::cout << RED << "[deinterleaver.cc] Not enough output space! " << noutput_items << "/" << sf_app << std::endl;
-
-                return sf_app;
+                return output_codewords(out1, out2, noutput_items);
             }
             return 0;
         }

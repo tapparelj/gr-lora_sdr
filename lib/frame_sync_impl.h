@@ -106,6 +106,14 @@ namespace gr
       int net_id_off;                    ///< offset of the network identifier
 
       bool m_should_log;   ///< indicate that the sync values should be logged
+      // Long interleaving with implicit header: the parameters are needed at the start of a frame
+      uint8_t m_li_cr = 0;          ///< coding rate, 0 when not used
+      uint32_t m_li_pay_len = 0;    ///< payload length in bytes
+      bool m_li_has_crc = false;    ///< payload CRC present
+      uint8_t m_li_ldro_mode = 0;   ///< mode of the low datarate optimisation (0: off, 1: on, 2: auto)
+      bool m_fine_sync;             ///< skip the two SF5/SF6 fine-synchronisation symbols (SX128x)
+      uint8_t m_fine_sync_left = 0; ///< fine-synchronisation symbols still to skip in this frame
+      bool m_li_frame = false;      ///< the current frame is an implicit header frame with long interleaving
       float off_by_one_id; ///< Indicate that the network identifiers where off by one and corrected (float used as saved in a float32 bin file)
 #ifdef GRLORA_DEBUG
       std::ofstream preamb_file;
@@ -160,6 +168,11 @@ namespace gr
       void frame_info_handler(pmt::pmt_t frame_info);
 
       /**
+         *   \brief  Whether the current SF and bandwidth use the low datarate optimisation in the given mode
+         */
+      bool use_ldro(uint8_t ldro_mode) const;
+
+      /**
           *  \brief  Handles reception of the noise estimate
           */
       void noise_est_handler(pmt::pmt_t noise_est);
@@ -171,7 +184,7 @@ namespace gr
       float determine_snr(const gr_complex *samples);
 
     public:
-      frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamb_len);
+      frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamb_len, bool fine_sync);
       ~frame_sync_impl();
 
       // Where all the action really happens

@@ -16,7 +16,7 @@
 /* BINDTOOL_GEN_AUTOMATIC(0) */
 /* BINDTOOL_USE_PYGCCXML(0) */
 /* BINDTOOL_HEADER_FILE(header.h)                                        */
-/* BINDTOOL_HEADER_FILE_HASH(862c2e420c908cbb6a04129449df2f0a) */
+/* BINDTOOL_HEADER_FILE_HASH(a5aa3f684a5515f658f27a076952a4aa) */
 /***********************************************************************************/
 
 #include <pybind11/complex.h>
@@ -37,11 +37,13 @@ void bind_header(py::module &m) {
       m, "header", D(header))
 
       .def(py::init(&header::make), py::arg("impl_head"), py::arg("has_crc"),
-           py::arg("cr"), D(header, make))
+           py::arg("cr"), py::arg("sf") = 0, D(header, make))
 
       .def("set_cr", &header::set_cr, py::arg("cr"), D(header, set_cr))
 
       .def("get_cr", &header::get_cr, D(header, get_cr))
+
+      .def("set_sf", &header::set_sf, py::arg("sf"), D(header, set_sf))
 
       ;
 }

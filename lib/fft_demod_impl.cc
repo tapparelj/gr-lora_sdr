@@ -228,8 +228,7 @@ namespace gr {
             if (max_log_approx) {
                 std::vector<double> max_X1(m_sf, 0), max_X0(m_sf, 0); // X1 = set of symbols where i-th bit is '1'
                 for (uint32_t n = 0; n < m_samples_per_symbol; n++) {  // for all symbols n : 0 --> 2^sf
-                    // LoRa: shift by -1 and use reduce rate if first block (header)
-                    uint32_t s = mod(n - 1, (1 << m_sf)) / ((is_header||m_ldro )? 4 : 1);
+                    uint32_t s = bin_to_symbol(n);
                     s = (s ^ (s >> 1u));  // Gray encoding formula               // Gray demap before (in this block)
                     for (uint32_t i = 0; i < m_sf; i++) { // sf bits => sf LLRs
                         if (s & (1u << i)) {  // if i-th bit of symbol n is '1'
@@ -246,7 +245,7 @@ namespace gr {
                 for (uint32_t i = 0; i < m_sf; i++) {
                     double sum_X1(0), sum_X0(0); // X1 = set of symbols where i-th bit is '1'
                     for (uint32_t n = 0; n < m_samples_per_symbol; n++) {  // for all symbols n : 0 --> 2^sf
-                        uint32_t s = mod(n - 1, (1 << m_sf)) / ((is_header||m_ldro)? 4 : 1);
+                        uint32_t s = bin_to_symbol(n);
                         s = (s ^ (s >> 1u));  // Gray demap
                         if (s & (1u << i)) sum_X1 += LLs[n]; // Likelihood
                         else sum_X0 += LLs[n];
@@ -306,6 +305,7 @@ namespace gr {
                         m_downchirp[n] = m_downchirp[n] * gr_expj(-2 * M_PI * cfo_frac / m_samples_per_symbol * n);
                     }
                     output.clear();
+                    LLRs_block.clear();
                 } 
                 else
                 {
@@ -313,26 +313,38 @@ namespace gr {
                     m_ldro = pmt::to_bool(pmt::dict_ref(tags[0].value,pmt::string_to_symbol("ldro"),err));
                     m_symb_numb = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("symb_numb"), err));                
                 }
+                m_li_block = is_li_block(tags[0].value);
+                if (m_li_block)
+                {
+                    m_li = li_block_layout(tags[0].value, m_sf);
+                    m_li_symb_cnt = 0;
+                }
             }
             if((uint32_t)ninput_items[0]>=m_samples_per_symbol)//check if we have enough samples at the input
             {
+                // The deinterleaver collects long interleaving blocks, which can be hundreds of symbols long
+                block_size = m_li_block ? 1 : 4 + (is_header ? 4 : m_cr);
+                // The symbol completing a block releases the whole block: wait until it fits
+                const size_t pending = m_soft_decoding ? LLRs_block.size() : output.size();
+                if (pending + 1 >= block_size && (uint32_t)noutput_items < block_size)
+                    return 0;
+
                 if (tags.size()){
                         tags[0].offset = nitems_written(0);
                         add_item_tag(0, tags[0]);  // 8 LoRa symbols in the header
                 }
 
-                block_size = 4 + (is_header ? 4 : m_cr);
-
+                m_reduced_rate = m_li_block ? m_li.symbol_bits(m_li_symb_cnt++) < m_sf : is_header || m_ldro;
                 if (m_soft_decoding) {
                     LLRs_block.push_back(get_LLRs(in));  // Store 'sf' LLRs
                 } else {                                 // Hard decoding
                     // shift by -1 and use reduce rate if first block (header)
-                    output.push_back(mod(get_symbol_val(in) - 1, (1 << m_sf)) / ((is_header||m_ldro) ? 4 : 1));
+                    output.push_back(bin_to_symbol(get_symbol_val(in)));
                 }
 
                 if (output.size() == block_size || LLRs_block.size() == block_size) {
                     if (m_soft_decoding) {
-                        for (int i = 0; i < block_size; i++)
+                        for (uint32_t i = 0; i < block_size; i++)
                             memcpy(out2 + i * MAX_SF, LLRs_block[i].data(), m_sf * sizeof(LLR));
                         LLRs_block.clear();
                     } else {  // Hard decoding
